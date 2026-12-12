@@ -3095,6 +3095,30 @@ void test_large_polygon_validation() {
     auto outside_holes = many_holes;
     outside_holes.push_back(square(many_points, 2000, 2000, 2, 1));
     reject(many_points, {{many_outer, outside_holes}}, "disjoint hole outside outer ring");
+
+    // Long spikes have many overlapping edge boxes, which used to make
+    // validation quadratic. Validate a star with thousands of spikes.
+    std::vector<Point> star_points;
+    std::vector<std::uint32_t> star;
+    constexpr int kSpikes = 4000;
+    for (int i = 0; i < 2 * kSpikes; ++i) {
+        const double angle = 3.14159265358979323846 * i / kSpikes;
+        const double radius = i % 2 == 0 ? 1000000.0 : 500000.0;
+        star.push_back(static_cast<std::uint32_t>(star_points.size()));
+        star_points.push_back({
+            static_cast<std::int32_t>(std::lround(radius * std::cos(angle))),
+            static_cast<std::int32_t>(std::lround(radius * std::sin(angle))),
+        });
+    }
+    Triangulator star_triangulator;
+    configure_strict(star_triangulator);
+    star_triangulator.set_points(star_points);
+    star_triangulator.set_polygons({{star, {}}});
+    require(star_triangulator.triangulate().triangles.size() ==
+                star.size() - 2,
+            "spiky star polygon");
+    std::swap(star[kSpikes], star[kSpikes + 2]);
+    reject(star_points, {{star, {}}}, "spiky star with crossed spikes");
 }
 
 void test_invalid_batched_domains() {

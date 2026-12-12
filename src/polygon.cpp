@@ -12,6 +12,7 @@
 #include <limits>
 #include <numeric>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -301,6 +302,102 @@ bool segments_intersect_or_touch(
             point_on_segment(sites, b, c, d));
 }
 
+// Shamos-Hoey sweep over `count` segments, `edge(i)` giving the endpoints of
+// segment i. Returns false only if `conflict(i, j)` holds for no pair, in
+// O(n log n) whatever the segments' bounding boxes. Segments may share
+// endpoints. A true result may be spurious: a point on another segment, or
+// collinear segments from one point, end the sweep for an exact search.
+template <typename Edge, typename Conflict>
+bool sweep_may_conflict(
+    const Sites& sites,
+    std::size_t count,
+    const Edge& edge,
+    const Conflict& conflict) {
+    struct Segment {
+        SiteIndex left;
+        SiteIndex right;
+        std::size_t index;
+    };
+    const auto before = [&](SiteIndex a, SiteIndex b) {
+        const Site& p = sites[a];
+        const Site& q = sites[b];
+        return p.x != q.x ? p.x < q.x : p.y < q.y;
+    };
+    std::vector<Segment> segments;
+    segments.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto [a, b] = edge(i);
+        segments.push_back(before(a, b) ? Segment{a, b, i} : Segment{b, a, i});
+    }
+
+    // Events at one point insert before they remove, so segments meeting
+    // there are compared while both are active.
+    struct Event {
+        SiteIndex point;
+        bool remove;
+        std::size_t segment;
+    };
+    std::vector<Event> events;
+    events.reserve(2 * count);
+    for (std::size_t i = 0; i < count; ++i) {
+        events.push_back({segments[i].left, false, i});
+        events.push_back({segments[i].right, true, i});
+    }
+    std::sort(events.begin(), events.end(),
+              [&](const Event& lhs, const Event& rhs) {
+                  if (lhs.point != rhs.point) {
+                      return before(lhs.point, rhs.point);
+                  }
+                  return lhs.remove < rhs.remove;
+              });
+
+    // Active segments, bottom to top. Two segments are ordered at the later
+    // left endpoint, which is where both are first active.
+    struct Degenerate {};
+    const auto below = [&](std::size_t i, std::size_t j) {
+        const bool swap = before(segments[i].left, segments[j].left);
+        const Segment& s = segments[swap ? j : i];
+        const Segment& t = segments[swap ? i : j];
+        std::int64_t side = orient(sites, t.left, t.right, s.left);
+        if (side == 0) {
+            if (s.left != t.left && s.left != t.right) throw Degenerate{};
+            side = orient(sites, t.left, t.right, s.right);
+            if (side == 0) throw Degenerate{};
+        }
+        return (side < 0) != swap;
+    };
+    std::set<std::size_t, decltype(below)> active(below);
+    std::vector<typename decltype(active)::iterator> position(count);
+    const auto check = [&](auto lower, auto upper) {
+        return lower != active.end() && upper != active.end() &&
+               conflict(std::min(segments[*lower].index, segments[*upper].index),
+                        std::max(segments[*lower].index, segments[*upper].index));
+    };
+    try {
+        for (const Event& event : events) {
+            if (!event.remove) {
+                const auto at = active.insert(event.segment).first;
+                position[event.segment] = at;
+                const auto lower = at == active.begin() ? active.end()
+                                                        : std::prev(at);
+                if (check(lower, at) || check(at, std::next(at))) {
+                    return true;
+                }
+            } else {
+                const auto at = position[event.segment];
+                const auto upper = std::next(at);
+                const auto lower = at == active.begin() ? active.end()
+                                                        : std::prev(at);
+                active.erase(at);
+                if (check(lower, upper)) return true;
+            }
+        }
+    } catch (const Degenerate&) {
+        return true;
+    }
+    return false;
+}
+
 // Returns the starts of the first two conflicting edges.
 std::optional<std::pair<std::size_t, std::size_t>> find_ring_defect(
     const Sites& sites,
@@ -328,8 +425,24 @@ std::optional<std::pair<std::size_t, std::size_t>> find_ring_defect(
     };
 
     if (size >= kIndexedRingSize) {
+        // Box pairs are fastest for typical rings. Long edges with
+        // overlapping boxes make them quadratic, so past a budget of exact
+        // tests switch to the sweep.
         const BoxIndex index(sites, ring);
-        if (!index.any_pair(intersects)) {
+        std::size_t budget = 16 * size;
+        bool exhausted = false;
+        const bool candidate = index.any_pair([&](std::size_t i, std::size_t j) {
+            exhausted = budget-- == 0;
+            return exhausted || intersects(i, j);
+        });
+        if (!candidate ||
+            (exhausted &&
+             !sweep_may_conflict(
+                 sites, size,
+                 [&](std::size_t i) {
+                     return std::make_pair(ring[i], ring[(i + 1) % size]);
+                 },
+                 intersects))) {
             return std::nullopt;
         }
         // Pair traversal changes discovery order, and spatial leaf order is
