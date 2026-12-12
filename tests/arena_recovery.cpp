@@ -21,6 +21,9 @@ std::atomic<std::size_t> failure_bytes{0};
 std::atomic<unsigned> allocations_remaining{0};
 std::atomic<bool> record_allocation{false};
 std::atomic<std::size_t> recorded_bytes{0};
+// Publishing the probe buffer keeps compilers from eliding its allocation
+// (GCC 15 libstdc++ lets the optimizer remove unused vector storage).
+std::atomic<const void*> probe_storage{nullptr};
 
 bool fail_allocation(std::size_t bytes) noexcept {
     const std::size_t selected =
@@ -50,6 +53,7 @@ std::size_t vector_allocation_bytes(std::size_t count) {
     record_allocation.store(true, std::memory_order_relaxed);
     try {
         probe.reserve(count);
+        probe_storage.store(probe.data(), std::memory_order_relaxed);
     } catch (...) {
         record_allocation.store(false, std::memory_order_relaxed);
         throw;

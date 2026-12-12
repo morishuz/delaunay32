@@ -2038,7 +2038,10 @@ void test_polygon_vertex_contacts() {
                 else domain.holes.push_back(indices);
             }
             // Wide predicates, extreme offsets, reflections, hole ordering.
-            const std::int64_t scale = variant >= 6 ? 10000 : 1;
+            std::int64_t scale = variant >= 6 ? 10000 : 1;
+#if !defined(__SIZEOF_INT128__)
+            scale = 1;  // Wide spans need 128-bit predicates.
+#endif
             const std::int64_t offset = variant & 4U ? -2000000000LL : 2000000000LL;
             for (auto& p : points) {
                 p.x = static_cast<std::int32_t>(offset + scale*p.x);

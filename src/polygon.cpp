@@ -337,16 +337,18 @@ std::optional<std::pair<std::size_t, std::size_t>> find_ring_defect(
         if (!index.any_pair(intersects)) {
             return std::nullopt;
         }
-        // Pair traversal changes discovery order. Invalid rings use the original
-        // ordered query to preserve which defect is reported first.
+        // Pair traversal changes discovery order, and spatial leaf order is
+        // unspecified (std::nth_element). Invalid rings report the same defect
+        // as the unindexed scan: the first edge i, then its smallest partner j.
         for (std::size_t i = 0; i < size; ++i) {
-            std::size_t found = 0;
-            if (index.any_overlap(
-                    edge_bounds(sites, ring[i], ring[(i + 1) % size]),
-                    [&](std::size_t j) {
-                        found = j;
-                        return intersects(i, j);
-                    }, i + 1)) {
+            std::size_t found = size;
+            index.any_overlap(
+                edge_bounds(sites, ring[i], ring[(i + 1) % size]),
+                [&](std::size_t j) {
+                    if (j < found && intersects(i, j)) found = j;
+                    return false;
+                }, i + 1);
+            if (found < size) {
                 return std::make_pair(i, found);
             }
         }

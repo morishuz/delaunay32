@@ -9,7 +9,10 @@
 
 
 #if defined(_MSC_VER)
-#define DELAUNAY32_ALWAYS_INLINE __forceinline
+// MSVC 19.52 (VS 2026) miscompiles the forced inline merge in build_range:
+// it indexes with a 64-bit register still holding both packed HullEdges
+// fields. A plain inline hint avoids the crash.
+#define DELAUNAY32_ALWAYS_INLINE inline
 #elif defined(__GNUC__) || defined(__clang__)
 #define DELAUNAY32_ALWAYS_INLINE inline __attribute__((always_inline))
 #else
