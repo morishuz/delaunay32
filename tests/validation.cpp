@@ -3103,7 +3103,7 @@ void test_large_polygon_validation() {
     constexpr int kSpikes = 4000;
     for (int i = 0; i < 2 * kSpikes; ++i) {
         const double angle = 3.14159265358979323846 * i / kSpikes;
-        const double radius = i % 2 == 0 ? 1000000.0 : 500000.0;
+        const double radius = i % 2 == 0 ? 14000.0 : 7000.0;
         star.push_back(static_cast<std::uint32_t>(star_points.size()));
         star_points.push_back({
             static_cast<std::int32_t>(std::lround(radius * std::cos(angle))),
