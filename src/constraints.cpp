@@ -432,4 +432,94 @@ void Triangulator::Impl::recover_constraints(
     legalize_unconstrained_edges(legalization_queue);
 }
 
+std::uint32_t Triangulator::Impl::first_boundary_edge(
+    std::uint32_t origin,
+    std::uint32_t destination) const {
+    std::uint32_t edge = find_edge(origin, destination);
+    if (edge == kDeletedEdge) {
+        edge = first_collinear_edge(origin, destination);
+    }
+    if (edge == kDeletedEdge || !is_constrained(edge)) {
+        throw std::logic_error(
+            "polygon boundary recovery did not create an edge chain");
+    }
+    return edge;
+}
+
+void Triangulator::Impl::mark_polygon_excluded_faces(
+    const std::vector<detail::Rings>& domains) {
+    constexpr std::uint8_t kBoundaryBit = 1;
+    constexpr std::uint8_t kExcludedBit = 2;
+    constexpr std::uint8_t kInteriorBit = 4;
+    std::vector<std::uint8_t> marks(constraints_.edge_flags.size(), 0);
+
+    // Standalone constraints protect edges during recovery and legalization,
+    // but only polygon boundaries stop the exclusion flood. Mark every dart
+    // in each recovered boundary chain, including unlisted collinear sites.
+    // Interiors are on the left of both outer rings and holes.
+    std::vector<std::uint32_t> right_sides;
+    for (const detail::Rings& rings : domains) {
+        for (const detail::Ring& ring : rings) {
+            for (std::size_t i = 0; i < ring.size(); ++i) {
+                std::uint32_t origin = ring[i];
+                const std::uint32_t destination =
+                    ring[(i + 1) % ring.size()];
+                while (origin != destination) {
+                    const std::uint32_t edge =
+                        first_boundary_edge(origin, destination);
+                    marks[edge] |= kBoundaryBit | kInteriorBit;
+                    marks[sym(edge)] |= kBoundaryBit;
+                    right_sides.push_back(sym(edge));
+                    origin = dest(edge);
+                }
+            }
+        }
+    }
+
+    const auto exclude_component = [&](std::uint32_t initial_seed) {
+        std::deque<std::uint32_t> pending = {initial_seed};
+        while (!pending.empty()) {
+            const std::uint32_t seed = pending.front();
+            pending.pop_front();
+            if (seed >= marks.size() ||
+                (marks[seed] & kExcludedBit) != 0) {
+                continue;
+            }
+
+            std::uint32_t edge = seed;
+            std::size_t face_size = 0;
+            do {
+                if (edge >= marks.size() || !is_live_edge(edge)) {
+                    throw std::logic_error(
+                        "polygon face flood reached invalid topology");
+                }
+                marks[edge] |= kExcludedBit;
+                // All origin-based lookups are complete. Face traversal only
+                // follows links, so write the final export mark while here.
+                arena_.origin[edge] |= kVisitedBit;
+                const std::uint32_t neighbor = sym(edge);
+                if ((marks[edge] & kBoundaryBit) == 0 &&
+                    (marks[neighbor] & kExcludedBit) == 0) {
+                    pending.push_back(neighbor);
+                }
+                edge = lnext(edge);
+                ++face_size;
+                if (face_size > marks.size()) {
+                    throw std::logic_error(
+                        "polygon face flood did not close a face");
+                }
+            } while (edge != seed);
+        }
+    };
+
+    exclude_component(outer_seed_);
+    // Holes, and gaps enclosed by touching polygons, are the faces across a
+    // boundary that no polygon claims and the exterior flood did not reach.
+    for (const std::uint32_t seed : right_sides) {
+        if ((marks[seed] & (kInteriorBit | kExcludedBit)) == 0) {
+            exclude_component(seed);
+        }
+    }
+}
+
 }  // namespace delaunay32

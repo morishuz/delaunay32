@@ -262,7 +262,8 @@ TriangulationResult Triangulator::Impl::triangulate() {
             throw std::invalid_argument("need at least 3 points");
         }
     } else if (loaded_predicate_width() == PredicateWidth::Unsupported) {
-        polygon_errors = find_out_of_range_polygons();
+        polygon_errors =
+            detail::find_out_of_range_polygons(points_, constraints_.polygons);
         drop_skipped_points(polygon_errors, false);
     }
     PredicateWidth predicate_width = build_loaded_topology(
@@ -272,7 +273,12 @@ TriangulationResult Triangulator::Impl::triangulate() {
 
     if (!constraints_.segments.empty() || !constraints_.polygons.empty()) {
         build_constraint_indices(representatives, input_point_count_);
-        auto domains = prepare_polygon_domains(polygon_errors);
+        auto domains = detail::validate_polygons(
+            points_, constraints_.original_to_site, constraints_.polygons,
+            polygon_errors);
+        if (strict_polygons_ && !polygon_errors.empty()) {
+            throw PolygonValidationError(std::move(polygon_errors));
+        }
         // Points that only skipped polygons list must not end up inside the
         // remaining ones. If none remain there is no mesh to protect.
         if (!polygon_errors.empty() && !domains.empty()) {
@@ -634,6 +640,48 @@ std::uint32_t Triangulator::Impl::morton_code(
         return value;
     };
     return spread(x) | (spread(y) << 1U);
+}
+
+// Removes sites listed only by skipped polygons and returns whether any were.
+// Sites are in input order until the topology is built, and afterwards are
+// found through original_to_site.
+bool Triangulator::Impl::drop_skipped_points(
+    const std::vector<PolygonError>& errors, bool topology_built) {
+    std::vector<bool> dropped(input_point_count_, false);
+    std::vector<bool> skipped(constraints_.polygons.size(), false);
+    for (const PolygonError& error : errors) {
+        skipped[error.at.polygon] = true;
+    }
+    for (const bool mark : {true, false}) {
+        for (std::size_t p = 0; p < skipped.size(); ++p) {
+            if (skipped[p] != mark) continue;
+            const PolygonDomain& polygon = constraints_.polygons[p];
+            for (std::uint32_t r = 0; r <= polygon.holes.size(); ++r) {
+                for (const std::uint32_t index :
+                     r == 0 ? polygon.outer_ring : polygon.holes[r - 1]) {
+                    if (index < dropped.size()) dropped[index] = mark;
+                }
+            }
+        }
+    }
+    for (const Constraint& segment : constraints_.segments) {
+        dropped[segment.i0] = dropped[segment.i1] = false;
+    }
+    std::vector<bool> keep(points_.size(), false);
+    for (std::size_t i = 0; i < dropped.size(); ++i) {
+        // Points dropped before the build have no site.
+        const std::uint32_t site = topology_built
+            ? constraints_.original_to_site[i] : static_cast<std::uint32_t>(i);
+        if (!dropped[i] && site != kDeletedEdge) keep[site] = true;
+    }
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < points_.size(); ++i) {
+        if (keep[i]) points_[kept++] = points_[i];
+    }
+    const bool changed = kept != points_.size();
+    points_.resize(kept);
+    if (changed) update_bounds();
+    return changed;
 }
 
 }  // namespace delaunay32

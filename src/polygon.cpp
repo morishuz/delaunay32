@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-#include "triangulator_impl.hpp"
+#include "polygon.hpp"
 #include "predicates.hpp"
 
 #include <algorithm>
@@ -8,7 +8,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <deque>
 #include <iterator>
 #include <limits>
 #include <numeric>
@@ -19,12 +18,16 @@
 #include <utility>
 #include <vector>
 
-namespace delaunay32 {
+namespace delaunay32::detail {
 namespace {
 
 using SiteIndex = std::uint32_t;
-using Ring = std::vector<SiteIndex>;
-using Rings = std::vector<Ring>;
+using Sites = std::vector<Site>;
+
+std::int64_t orient(
+    const Sites& sites, SiteIndex a, SiteIndex b, SiteIndex c) {
+    return detail::orient(sites[a], sites[b], sites[c]);
+}
 
 struct EdgeBounds {
     std::int32_t min_x;
@@ -42,7 +45,6 @@ struct EdgeBounds {
     }
 };
 
-template <typename Sites>
 EdgeBounds edge_bounds(const Sites& sites, SiteIndex a, SiteIndex b) {
     return {
         std::min(sites[a].x, sites[b].x),
@@ -52,7 +54,6 @@ EdgeBounds edge_bounds(const Sites& sites, SiteIndex a, SiteIndex b) {
     };
 }
 
-template <typename Sites>
 EdgeBounds ring_bounds(const Sites& sites, const Ring& ring) {
     const auto& first = sites[ring.front()];
     EdgeBounds bounds{first.x, first.x, first.y, first.y};
@@ -73,7 +74,6 @@ constexpr std::size_t kIndexedRingSize = 64;
 // endpoint contacts.
 class BoxIndex {
 public:
-    template <typename Sites>
     BoxIndex(const Sites& sites, const Ring& ring)
         : BoxIndex(ring.size(), [&](std::size_t i) {
               return edge_bounds(
@@ -256,14 +256,12 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> overlapping_pairs(
     return pairs;
 }
 
-template <typename Sites, typename Orientation>
 bool point_on_segment(
     const Sites& sites,
-    const Orientation& orientation,
     SiteIndex point,
     SiteIndex a,
     SiteIndex b) {
-    if (orientation(a, b, point) != 0) {
+    if (orient(sites, a, b, point) != 0) {
         return false;
     }
     const auto& p = sites[point];
@@ -279,10 +277,8 @@ bool opposite_signs(std::int64_t lhs, std::int64_t rhs) {
     return (lhs > 0 && rhs < 0) || (lhs < 0 && rhs > 0);
 }
 
-template <typename Sites, typename Orientation>
 bool segments_intersect_or_touch(
     const Sites& sites,
-    const Orientation& orientation,
     SiteIndex a,
     SiteIndex b,
     SiteIndex c,
@@ -290,26 +286,24 @@ bool segments_intersect_or_touch(
     if (!edge_bounds(sites, a, b).overlaps(edge_bounds(sites, c, d))) {
         return false;
     }
-    const std::int64_t ab_c = orientation(a, b, c);
-    const std::int64_t ab_d = orientation(a, b, d);
-    const std::int64_t cd_a = orientation(c, d, a);
-    const std::int64_t cd_b = orientation(c, d, b);
+    const std::int64_t ab_c = orient(sites, a, b, c);
+    const std::int64_t ab_d = orient(sites, a, b, d);
+    const std::int64_t cd_a = orient(sites, c, d, a);
+    const std::int64_t cd_b = orient(sites, c, d, b);
     return (opposite_signs(ab_c, ab_d) && opposite_signs(cd_a, cd_b)) ||
            (ab_c == 0 &&
-            point_on_segment(sites, orientation, c, a, b)) ||
+            point_on_segment(sites, c, a, b)) ||
            (ab_d == 0 &&
-            point_on_segment(sites, orientation, d, a, b)) ||
+            point_on_segment(sites, d, a, b)) ||
            (cd_a == 0 &&
-            point_on_segment(sites, orientation, a, c, d)) ||
+            point_on_segment(sites, a, c, d)) ||
            (cd_b == 0 &&
-            point_on_segment(sites, orientation, b, c, d));
+            point_on_segment(sites, b, c, d));
 }
 
 // Returns the starts of the first two conflicting edges.
-template <typename Sites, typename Orientation>
 std::optional<std::pair<std::size_t, std::size_t>> find_ring_defect(
     const Sites& sites,
-    const Orientation& orientation,
     const Ring& ring) {
     const std::size_t size = ring.size();
     const auto intersects = [&](std::size_t i, std::size_t j) {
@@ -321,16 +315,16 @@ std::optional<std::pair<std::size_t, std::size_t>> find_ring_defect(
             j == i + 1 || (i == 0 && j + 1 == size);
         if (!adjacent) {
             return segments_intersect_or_touch(
-                sites, orientation, a, b, c, d);
+                sites, a, b, c, d);
         }
 
         const SiteIndex shared = a == c || a == d ? a : b;
         const SiteIndex first_other = a == shared ? b : a;
         const SiteIndex second_other = c == shared ? d : c;
         return point_on_segment(
-                   sites, orientation, first_other, shared, second_other) ||
+                   sites, first_other, shared, second_other) ||
                point_on_segment(
-                   sites, orientation, second_other, shared, first_other);
+                   sites, second_other, shared, first_other);
     };
 
     if (size >= kIndexedRingSize) {
@@ -366,10 +360,8 @@ std::optional<std::pair<std::size_t, std::size_t>> find_ring_defect(
 }
 
 // The ring is simple, so its extreme vertex has a strict turn.
-template <typename Sites, typename Orientation>
 void normalize_ring_winding(
     const Sites& sites,
-    const Orientation& orientation,
     Ring& ring,
     bool want_counterclockwise) {
     const auto extreme = std::min_element(
@@ -381,7 +373,7 @@ void normalize_ring_winding(
     const std::size_t index = static_cast<std::size_t>(
         std::distance(ring.begin(), extreme));
     const std::size_t size = ring.size();
-    const std::int64_t winding = orientation(
+    const std::int64_t winding = orient(sites, 
         ring[(index + size - 1) % size],
         ring[index],
         ring[(index + 1) % size]);
@@ -394,14 +386,13 @@ void normalize_ring_winding(
 // inventing a tolerance. The boundary runs previous -> current -> next; at a
 // point inside an edge the three are collinear. Coincident boundary rays are
 // rejected separately.
-template <typename Orientation>
 bool direction_inside_ring(
-    const Orientation& orientation, SiteIndex previous, SiteIndex current,
+    const Sites& sites, SiteIndex previous, SiteIndex current,
     SiteIndex next, SiteIndex point, bool clockwise) {
     if (clockwise) std::swap(previous, next);
-    const bool incoming = orientation(previous, current, point) > 0;
-    const bool outgoing = orientation(current, next, point) > 0;
-    return orientation(previous, current, next) >= 0
+    const bool incoming = orient(sites, previous, current, point) > 0;
+    const bool outgoing = orient(sites, current, next, point) > 0;
+    return orient(sites, previous, current, next) >= 0
                ? incoming && outgoing : incoming || outgoing;
 }
 
@@ -414,10 +405,8 @@ struct EdgePair {
 // keep the interiors apart are allowed and appended to `contacts`. Windings
 // are normalized: the outer ring counterclockwise, holes clockwise. `index`
 // covers the larger ring once either reaches kIndexedRingSize edges.
-template <typename Sites, typename Orientation>
 bool rings_conflict(
     const Sites& sites,
-    const Orientation& orientation,
     const Ring& first,
     const Ring& second,
     bool first_is_outer,
@@ -441,27 +430,27 @@ bool rings_conflict(
             in_first = around(first, a == shared ? i : (i + 1) % first.size());
             in_second = around(second, c == shared ? j : (j + 1) % second.size());
         } else {
-            if (!segments_intersect_or_touch(sites, orientation, a, b, c, d)) {
+            if (!segments_intersect_or_touch(sites, a, b, c, d)) {
                 return false;
             }
-            if (orientation(a, b, c) == 0 && orientation(a, b, d) == 0) {
+            if (orient(sites, a, b, c) == 0 && orient(sites, a, b, d) == 0) {
                 return true;  // Collinear edges that overlap.
             }
             // A vertex of one ring inside an edge of the other is a contact
             // like a shared vertex, with the edge's ends as its neighbors.
-            if (point_on_segment(sites, orientation, c, a, b)) {
+            if (point_on_segment(sites, c, a, b)) {
                 shared = c;
                 in_first = {a, b};
                 in_second = around(second, j);
-            } else if (point_on_segment(sites, orientation, d, a, b)) {
+            } else if (point_on_segment(sites, d, a, b)) {
                 shared = d;
                 in_first = {a, b};
                 in_second = around(second, (j + 1) % second.size());
-            } else if (point_on_segment(sites, orientation, a, c, d)) {
+            } else if (point_on_segment(sites, a, c, d)) {
                 shared = a;
                 in_first = around(first, i);
                 in_second = {c, d};
-            } else if (point_on_segment(sites, orientation, b, c, d)) {
+            } else if (point_on_segment(sites, b, c, d)) {
                 shared = b;
                 in_first = around(first, (i + 1) % first.size());
                 in_second = {c, d};
@@ -471,8 +460,8 @@ bool rings_conflict(
         }
         for (const SiteIndex u : {in_first.first, in_first.second}) {
             for (const SiteIndex v : {in_second.first, in_second.second}) {
-                if (point_on_segment(sites, orientation, u, shared, v) ||
-                    point_on_segment(sites, orientation, v, shared, u)) {
+                if (point_on_segment(sites, u, shared, v) ||
+                    point_on_segment(sites, v, shared, u)) {
                     return true;  // A shared segment, not an isolated point.
                 }
             }
@@ -480,10 +469,10 @@ bool rings_conflict(
         const auto neighbors_inside = [&](const Around& container,
                                           bool clockwise, const Around& other,
                                           bool inside) {
-            return direction_inside_ring(orientation, container.first, shared,
+            return direction_inside_ring(sites, container.first, shared,
                                          container.second, other.first,
                                          clockwise) == inside &&
-                   direction_inside_ring(orientation, container.first, shared,
+                   direction_inside_ring(sites, container.first, shared,
                                          container.second, other.second,
                                          clockwise) == inside;
         };
@@ -568,10 +557,9 @@ std::size_t find_contact_cycle(
 // point must not be on the boundary. A midpoint may be off the grid, so the
 // test works in doubled coordinates. `edges_near(bounds, visit)` must call
 // `visit(u, v)` at least for each edge u -> v whose box overlaps `bounds`.
-template <typename Sites, typename Orientation, typename EdgesNear>
+template <typename EdgesNear>
 bool midpoint_inside(
     const Sites& sites,
-    const Orientation& orientation,
     SiteIndex s,
     SiteIndex t,
     const EdgesNear& edges_near) {
@@ -590,8 +578,8 @@ bool midpoint_inside(
         const bool down = vy <= y && y < uy;
         if (up || down) {
             // The sign of the sum, without risking its overflow.
-            const std::int64_t of_s = orientation(u, v, s);
-            const std::int64_t of_t = orientation(u, v, t);
+            const std::int64_t of_s = orient(sites, u, v, s);
+            const std::int64_t of_t = orient(sites, u, v, t);
             if (up ? of_s > -of_t : of_s < -of_t) inside = !inside;
         }
         return false;
@@ -599,15 +587,13 @@ bool midpoint_inside(
     return inside;
 }
 
-template <typename Sites, typename Orientation>
 bool point_in_ring(
     const Sites& sites,
-    const Orientation& orientation,
     SiteIndex point,
     const Ring& ring,
     const BoxIndex* index = nullptr) {
     return midpoint_inside(
-        sites, orientation, point, point,
+        sites, point, point,
         [&](const EdgeBounds& ray, const auto& visit) {
             const auto edge = [&](std::size_t i) {
                 return visit(ring[i], ring[(i + 1) % ring.size()]);
@@ -632,7 +618,6 @@ struct Boundary {
     std::vector<std::size_t> ring_starts;
     std::optional<BoxIndex> index;
 
-    template <typename Sites>
     Boundary(const Sites& sites, const Rings& rings) {
         std::size_t count = 0;
         for (const Ring& ring : rings) count += ring.size();
@@ -652,7 +637,7 @@ struct Boundary {
     }
 
     // Visits edges whose boxes overlap `bounds` until `visit` returns true.
-    template <typename Sites, typename Visit>
+    template <typename Visit>
     bool any_overlap(
         const Sites& sites,
         const EdgeBounds& bounds,
@@ -667,14 +652,12 @@ struct Boundary {
         return false;
     }
 
-    template <typename Sites, typename Orientation>
     bool contains_midpoint(
         const Sites& sites,
-        const Orientation& orientation,
         SiteIndex s,
         SiteIndex t) const {
         return midpoint_inside(
-            sites, orientation, s, t,
+            sites, s, t,
             [&](const EdgeBounds& ray, const auto& visit) {
                 any_overlap(sites, ray, [&](std::size_t i) {
                     return visit(edges[i].a, edges[i].b);
@@ -697,10 +680,8 @@ struct BoundaryConflict {
 // interiors on the same side, or when part of one boundary is strictly inside
 // the other polygon. Contacts between noncrossing edges are always at sites,
 // so splitting edges there leaves pieces that each lie on one side.
-template <typename Sites, typename Orientation>
 std::optional<BoundaryConflict> find_interior_overlap(
     const Sites& sites,
-    const Orientation& orientation,
     const Boundary& first,
     const Boundary& second) {
     struct Contact {
@@ -732,10 +713,10 @@ std::optional<BoundaryConflict> find_interior_overlap(
     const auto visit = [&](std::size_t i, std::size_t j) {
         const SiteIndex a = first.edges[i].a, b = first.edges[i].b;
         const SiteIndex c = second.edges[j].a, d = second.edges[j].b;
-        const std::int64_t ab_c = orientation(a, b, c);
-        const std::int64_t ab_d = orientation(a, b, d);
-        const std::int64_t cd_a = orientation(c, d, a);
-        const std::int64_t cd_b = orientation(c, d, b);
+        const std::int64_t ab_c = orient(sites, a, b, c);
+        const std::int64_t ab_d = orient(sites, a, b, d);
+        const std::int64_t cd_a = orient(sites, c, d, a);
+        const std::int64_t cd_b = orient(sites, c, d, b);
         if (opposite_signs(ab_c, ab_d) && opposite_signs(cd_a, cd_b)) {
             conflict = {i, j, true};
             return true;
@@ -814,7 +795,7 @@ std::optional<BoundaryConflict> find_interior_overlap(
                     std::make_tuple(e, low, high));
                 const bool result =
                     !is_shared &&
-                    other.contains_midpoint(sites, orientation, from, to);
+                    other.contains_midpoint(sites, from, to);
                 from = to;
                 return result;
             };
@@ -835,7 +816,7 @@ std::optional<BoundaryConflict> find_interior_overlap(
             const std::size_t e = starts[ring];
             if (!touching[ring] &&
                 other.contains_midpoint(
-                    sites, orientation, edges[e].a, edges[e].a)) {
+                    sites, edges[e].a, edges[e].a)) {
                 return found(e, 0, false);
             }
         }
@@ -844,20 +825,19 @@ std::optional<BoundaryConflict> find_interior_overlap(
 }
 
 // Where two edges meet, or the first edge's origin if they do not.
-template <typename Sites, typename Orientation>
 Point conflict_location(
-    const Sites& sites, const Orientation& orientation,
+    const Sites& sites,
     SiteIndex a, SiteIndex b, SiteIndex c, SiteIndex d) {
     const auto at = [&](SiteIndex site) {
         return Point{sites[site].x, sites[site].y};
     };
-    if (point_on_segment(sites, orientation, c, a, b)) return at(c);
-    if (point_on_segment(sites, orientation, d, a, b)) return at(d);
-    if (point_on_segment(sites, orientation, a, c, d)) return at(a);
-    if (point_on_segment(sites, orientation, b, c, d)) return at(b);
+    if (point_on_segment(sites, c, a, b)) return at(c);
+    if (point_on_segment(sites, d, a, b)) return at(d);
+    if (point_on_segment(sites, a, c, d)) return at(a);
+    if (point_on_segment(sites, b, c, d)) return at(b);
     // A proper crossing has opposite signs, so the division is well conditioned.
-    const auto from = static_cast<double>(orientation(a, b, c));
-    const auto to = static_cast<double>(orientation(a, b, d));
+    const auto from = static_cast<double>(orient(sites, a, b, c));
+    const auto to = static_cast<double>(orient(sites, a, b, d));
     if ((from < 0) == (to < 0)) return at(a);
     const double t = from / (from - to);
     const auto along = [t](std::int32_t u, std::int32_t v) {
@@ -871,6 +851,399 @@ const std::vector<std::uint32_t>& listed_ring(
     const PolygonDomain& polygon, std::uint32_t ring) {
     return ring == 0 ? polygon.outer_ring : polygon.holes[ring - 1];
 }
+
+
+// Validates the configured polygons against deduplicated sites.
+struct Validator {
+    // A boundary edge between two sites, or a single vertex when a == b.
+    struct BoundaryEdge {
+        std::uint32_t polygon;
+        std::uint32_t ring;
+        SiteIndex a;
+        SiteIndex b;
+    };
+
+    const Sites& sites;
+    const std::vector<std::uint32_t>& original_to_site;
+    const std::vector<PolygonDomain>& polygons;
+
+    std::vector<Rings> prepare_polygon_domains(
+        std::vector<PolygonError>& errors) const;
+    PolygonError polygon_error(
+        PolygonErrorKind kind,
+        const BoundaryEdge& at,
+        const BoundaryEdge& other) const;
+    std::optional<PolygonError> prepare_polygon_rings(
+        std::uint32_t polygon, Rings& rings) const;
+};
+
+// Validation works on normalized rings. Map its sites back to the positions
+// the caller listed; this runs only on the failure path.
+PolygonError Validator::polygon_error(
+    PolygonErrorKind kind,
+    const BoundaryEdge& at,
+    const BoundaryEdge& other) const {
+    const auto listed = [&](const BoundaryEdge& edge) {
+        const auto& ring =
+            listed_ring(polygons[edge.polygon], edge.ring);
+        const std::size_t size = ring.size();
+        const auto site = [&](std::size_t i) {
+            return original_to_site[ring[i % size]];
+        };
+        // The ring may be reversed internally, and may list points twice.
+        for (std::size_t i = 0; i < size; ++i) {
+            const SiteIndex from = site(i);
+            const SiteIndex to = edge.a == edge.b ? from : site(i + 1);
+            if ((from == edge.a && to == edge.b) ||
+                (from == edge.b && to == edge.a)) {
+                return PolygonVertex{
+                    edge.polygon, edge.ring, static_cast<std::uint32_t>(i)};
+            }
+        }
+        // A contact point can be inside an edge of this ring.
+        for (std::size_t i = 0; edge.a == edge.b && i < size; ++i) {
+            if (point_on_segment(sites, edge.a, site(i),
+                                 site(i + 1))) {
+                return PolygonVertex{
+                    edge.polygon, edge.ring, static_cast<std::uint32_t>(i)};
+            }
+        }
+        throw std::logic_error("polygon error is not at a listed edge");
+    };
+    return {kind, listed(at), listed(other),
+            conflict_location(sites,
+                              at.a, at.b, other.a, other.b)};
+}
+
+// Fills `rings` with the outer ring counterclockwise, then holes clockwise.
+std::optional<PolygonError> Validator::prepare_polygon_rings(
+    std::uint32_t polygon, Rings& rings) const {
+    const PolygonDomain& domain = polygons[polygon];
+    rings.reserve(domain.holes.size() + 1);
+    Ring sorted;
+    for (std::uint32_t r = 0; r <= domain.holes.size(); ++r) {
+        const auto& input = listed_ring(domain, r);
+        Ring& ring = rings.emplace_back();
+        ring.reserve(input.size());
+        // Points repeated in a row, or to close the ring, count once.
+        for (std::uint32_t i = 0; i < input.size(); ++i) {
+            if (input[i] >= original_to_site.size()) {
+                const PolygonVertex at{polygon, r, i};
+                return PolygonError{
+                    PolygonErrorKind::IndexOutOfRange, at, at, std::nullopt};
+            }
+            const SiteIndex site = original_to_site[input[i]];
+            if (ring.empty() || ring.back() != site) ring.push_back(site);
+        }
+        while (ring.size() > 1 && ring.front() == ring.back()) {
+            ring.pop_back();
+        }
+        if (ring.size() < 3) {
+            if (ring.empty()) {
+                const PolygonVertex at{polygon, r, 0};
+                return PolygonError{
+                    PolygonErrorKind::TooFewVertices, at, at, std::nullopt};
+            }
+            const BoundaryEdge at{polygon, r, ring[0], ring[0]};
+            return polygon_error(PolygonErrorKind::TooFewVertices, at, at);
+        }
+        sorted = ring;
+        std::sort(sorted.begin(), sorted.end());
+        const auto repeat = std::adjacent_find(sorted.begin(), sorted.end());
+        if (repeat != sorted.end()) {
+            const BoundaryEdge at{polygon, r, *repeat, *repeat};
+            PolygonError error =
+                polygon_error(PolygonErrorKind::RepeatedVertex, at, at);
+            // Name the first listing that begins a second visit.
+            std::uint32_t vertex = error.other.vertex;
+            while (original_to_site[input[vertex]] == *repeat) ++vertex;
+            while (original_to_site[input[vertex]] != *repeat) ++vertex;
+            error.at.vertex = vertex;
+            return error;
+        }
+    }
+
+
+    for (std::uint32_t i = 0; i < rings.size(); ++i) {
+        const Ring& ring = rings[i];
+        if (auto defect = find_ring_defect(sites, ring)) {
+            auto [first, second] = *defect;
+            const bool wraps = first == 0 && second + 1 == ring.size();
+            if (wraps) {
+                std::swap(first, second);
+            }
+            const auto edge = [&](std::size_t start) {
+                return BoundaryEdge{
+                    polygon, i, ring[start], ring[(start + 1) % ring.size()]};
+            };
+            return polygon_error(
+                wraps || second == first + 1
+                    ? PolygonErrorKind::OverlappingEdges
+                    : PolygonErrorKind::SelfIntersection,
+                edge(first), edge(second));
+        }
+        normalize_ring_winding(
+            sites, rings[i], i == 0);
+    }
+
+    // Winding is now fixed: cached edge indices remain valid until validation ends.
+    // A single ring has no cross-ring checks and needs no additional storage.
+    std::vector<EdgeBounds> bounds;
+    std::vector<std::optional<BoxIndex>> indexes;
+    if (rings.size() > 1) {
+        bounds.reserve(rings.size());
+        for (const Ring& ring : rings) {
+            bounds.push_back(ring_bounds(sites, ring));
+        }
+        indexes.resize(rings.size());
+    }
+    std::vector<SiteIndex> shared_vertices;
+    std::vector<std::pair<SiteIndex, std::size_t>> contacts;
+    std::vector<std::pair<std::size_t, std::size_t>> touching_pairs;
+    const auto pairs = overlapping_pairs(bounds);
+    for (const auto& [first, second] : pairs) {
+        const std::size_t indexed = rings[first].size() >= rings[second].size()
+                                        ? first : second;
+        const BoxIndex* index = nullptr;
+        if (rings[indexed].size() >= kIndexedRingSize) {
+            if (!indexes[indexed]) {
+                indexes[indexed].emplace(sites, rings[indexed]);
+            }
+            index = &*indexes[indexed];
+        }
+        shared_vertices.clear();
+        EdgePair found;
+        if (rings_conflict(sites, rings[first], rings[second],
+                           first == 0, index, found, shared_vertices)) {
+            return polygon_error(
+                PolygonErrorKind::RingsIntersect,
+                {polygon, second, found.c, found.d},
+                {polygon, first, found.a, found.b});
+        }
+        if (!shared_vertices.empty()) {
+            touching_pairs.emplace_back(first, second);
+            for (const SiteIndex site : shared_vertices) {
+                contacts.emplace_back(site, first);
+                contacts.emplace_back(site, second);
+            }
+        }
+    }
+    const std::size_t cycle = find_contact_cycle(contacts, rings.size());
+    if (cycle < contacts.size()) {
+        const auto contact = [&](std::size_t i) {
+            const auto [site, ring] = contacts[i];
+            return BoundaryEdge{
+                polygon, static_cast<std::uint32_t>(ring), site, site};
+        };
+        // The preceding contact is another ring at the same site.
+        return polygon_error(PolygonErrorKind::DisconnectedInterior,
+                             contact(cycle), contact(cycle - 1));
+    }
+    const auto first_vertex = [&](std::uint32_t ring) {
+        const SiteIndex site = original_to_site[listed_ring(domain, ring).front()];
+        return BoundaryEdge{polygon, ring, site, site};
+    };
+    // The contact tests already settle containment for touching pairs; a
+    // first-vertex ray test is valid only for separated boundaries.
+    const auto touches = [&](std::size_t first, std::size_t second) {
+        return std::binary_search(touching_pairs.begin(), touching_pairs.end(),
+                                  std::make_pair(first, second));
+    };
+
+    for (std::uint32_t hole = 1; hole < rings.size(); ++hole) {
+        if (touches(0, hole)) continue;
+        if (!point_in_ring(
+                sites,
+                rings[hole].front(),
+                rings.front(),
+                indexes[0] ? &*indexes[0] : nullptr)) {
+            return polygon_error(PolygonErrorKind::HoleOutsideOuterRing,
+                                 first_vertex(hole), first_vertex(0));
+        }
+    }
+    for (const auto& [first, second] : pairs) {
+        if (first == 0 || touches(first, second)) continue;
+        const auto& a = sites[rings[first].front()];
+        const auto& b = sites[rings[second].front()];
+        if ((bounds[second].contains(a.x, a.y) && point_in_ring(
+                sites, rings[first].front(), rings[second])) ||
+            (bounds[first].contains(b.x, b.y) && point_in_ring(
+                sites, rings[second].front(), rings[first]))) {
+            return polygon_error(PolygonErrorKind::NestedHoles,
+                                 first_vertex(second), first_vertex(first));
+        }
+    }
+    return std::nullopt;
+}
+
+// Appends to any errors already found; those polygons are not examined again.
+std::vector<Rings> Validator::prepare_polygon_domains(
+    std::vector<PolygonError>& errors) const {
+    struct Candidate {
+        std::uint32_t polygon;
+        Rings rings;
+        EdgeBounds bounds;  // Of the outer ring.
+        bool accepted = false;
+        std::optional<Boundary> boundary;
+    };
+    const std::size_t count = polygons.size();
+    std::vector<Candidate> candidates;
+    candidates.reserve(count);
+
+    std::vector<bool> examined(count, false);
+    for (const PolygonError& error : errors) {
+        examined[error.at.polygon] = true;
+    }
+    for (std::uint32_t polygon = 0; polygon < count; ++polygon) {
+        if (examined[polygon]) continue;
+        Candidate candidate{polygon, {}, {}, false, {}};
+        if (auto error = prepare_polygon_rings(polygon, candidate.rings)) {
+            errors.push_back(*error);
+        } else {
+            candidate.bounds = ring_bounds(sites, candidate.rings.front());
+            candidates.push_back(std::move(candidate));
+        }
+    }
+
+    std::optional<BoxIndex> index;
+    if (candidates.size() > 1) {
+        index.emplace(candidates.size(), [&](std::size_t i) {
+            return candidates[i].bounds;
+        });
+    }
+    const auto boundary = [&](Candidate& candidate) -> const Boundary& {
+        if (!candidate.boundary) {
+            candidate.boundary.emplace(sites, candidate.rings);
+        }
+        return *candidate.boundary;
+    };
+    // A polygon conflicts only with accepted ones, so the earlier of two
+    // overlapping polygons is kept.
+    std::vector<std::size_t> nearby;
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+        Candidate& later = candidates[i];
+        later.accepted = true;
+        if (!index) continue;
+        nearby.clear();
+        index->any_overlap(later.bounds, [&](std::size_t j) {
+            if (j < i && candidates[j].accepted) nearby.push_back(j);
+            return false;
+        });
+        std::sort(nearby.begin(), nearby.end());
+        for (const std::size_t j : nearby) {
+            Candidate& earlier = candidates[j];
+            const auto conflict = find_interior_overlap(
+                sites, boundary(earlier), boundary(later));
+            if (!conflict) continue;
+            const auto side = [&](const Candidate& candidate, std::size_t e) {
+                const Boundary::Edge& edge = candidate.boundary->edges[e];
+                if (conflict->contact) {
+                    return BoundaryEdge{
+                        candidate.polygon, edge.ring, edge.a, edge.b};
+                }
+                const SiteIndex site = original_to_site[
+                    listed_ring(polygons[candidate.polygon],
+                                edge.ring).front()];
+                return BoundaryEdge{candidate.polygon, edge.ring, site, site};
+            };
+            errors.push_back(polygon_error(
+                PolygonErrorKind::PolygonsOverlap,
+                side(later, conflict->second),
+                side(earlier, conflict->first)));
+            later.accepted = false;
+            later.boundary.reset();
+            break;
+        }
+    }
+    std::sort(errors.begin(), errors.end(),
+              [](const PolygonError& lhs, const PolygonError& rhs) {
+                  return lhs.at.polygon < rhs.at.polygon;
+              });
+    std::vector<Rings> domains;
+    domains.reserve(candidates.size());
+    for (Candidate& candidate : candidates) {
+        if (candidate.accepted) domains.push_back(std::move(candidate.rings));
+    }
+    return domains;
+}
+
+}  // namespace
+
+std::vector<Rings> validate_polygons(
+    const std::vector<Site>& sites,
+    const std::vector<std::uint32_t>& original_to_site,
+    const std::vector<PolygonDomain>& polygons,
+    std::vector<PolygonError>& errors) {
+    return Validator{sites, original_to_site, polygons}
+        .prepare_polygon_domains(errors);
+}
+
+// Reports polygons that alone exceed the supported coordinate range, as one
+// stray vertex can make them do.
+std::vector<PolygonError> find_out_of_range_polygons(
+    const Sites& sites, const std::vector<PolygonDomain>& polygons) {
+    std::vector<PolygonError> errors;
+    std::vector<std::int32_t> xs;
+    std::vector<std::int32_t> ys;
+    for (std::uint32_t p = 0; p < polygons.size(); ++p) {
+        const PolygonDomain& polygon = polygons[p];
+        xs.clear();
+        ys.clear();
+        const auto each_vertex = [&](const auto& visit) {
+            for (std::uint32_t r = 0; r <= polygon.holes.size(); ++r) {
+                const auto& ring = listed_ring(polygon, r);
+                for (std::uint32_t v = 0; v < ring.size(); ++v) {
+                    // Sites are still in input order here.
+                    if (ring[v] < sites.size()) {
+                        visit(sites[ring[v]], PolygonVertex{p, r, v});
+                    }
+                }
+            }
+        };
+        each_vertex([&](const Site& site, const PolygonVertex&) {
+            xs.push_back(site.x);
+            ys.push_back(site.y);
+        });
+        if (xs.empty()) continue;
+        const auto span = [](const std::vector<std::int32_t>& values) {
+            const auto [low, high] =
+                std::minmax_element(values.begin(), values.end());
+            return static_cast<std::uint64_t>(std::int64_t{*high} - *low);
+        };
+        if (detail::predicate_width_for_spans(span(xs), span(ys)) !=
+            PredicateWidth::Unsupported) {
+            continue;
+        }
+        // The median is robust, so the farthest vertex from it is the stray.
+        const auto median = [](std::vector<std::int32_t>& values) {
+            const auto middle = values.begin() +
+                static_cast<std::ptrdiff_t>(values.size() / 2);
+            std::nth_element(values.begin(), middle, values.end());
+            return std::int64_t{*middle};
+        };
+        const std::int64_t x = median(xs);
+        const std::int64_t y = median(ys);
+        std::int64_t farthest = -1;
+        PolygonError error{PolygonErrorKind::CoordinateRange, {}, {}, {}};
+        each_vertex([&](const Site& site, const PolygonVertex& vertex) {
+            const std::int64_t distance =
+                std::max(std::abs(site.x - x), std::abs(site.y - y));
+            if (distance > farthest) {
+                farthest = distance;
+                error.at = error.other = vertex;
+                error.location = Point{site.x, site.y};
+            }
+        });
+        errors.push_back(error);
+    }
+    return errors;
+}
+
+
+}  // namespace delaunay32::detail
+
+namespace delaunay32 {
+namespace {
 
 const char* describe(PolygonErrorKind kind) {
     switch (kind) {
@@ -936,502 +1309,5 @@ PolygonValidationError::PolygonValidationError(
     std::vector<PolygonError> polygon_errors)
     : std::invalid_argument(summarize(polygon_errors)),
       errors(std::move(polygon_errors)) {}
-
-// Validation works on normalized rings. Map its sites back to the positions
-// the caller listed; this runs only on the failure path.
-PolygonError Triangulator::Impl::polygon_error(
-    PolygonErrorKind kind,
-    const BoundaryEdge& at,
-    const BoundaryEdge& other) const {
-    const auto orientation = [&](SiteIndex a, SiteIndex b, SiteIndex c) {
-        return orient(a, b, c);
-    };
-    const auto listed = [&](const BoundaryEdge& edge) {
-        const auto& ring =
-            listed_ring(constraints_.polygons[edge.polygon], edge.ring);
-        const std::size_t size = ring.size();
-        const auto site = [&](std::size_t i) {
-            return constraints_.original_to_site[ring[i % size]];
-        };
-        // The ring may be reversed internally, and may list points twice.
-        for (std::size_t i = 0; i < size; ++i) {
-            const SiteIndex from = site(i);
-            const SiteIndex to = edge.a == edge.b ? from : site(i + 1);
-            if ((from == edge.a && to == edge.b) ||
-                (from == edge.b && to == edge.a)) {
-                return PolygonVertex{
-                    edge.polygon, edge.ring, static_cast<std::uint32_t>(i)};
-            }
-        }
-        // A contact point can be inside an edge of this ring.
-        for (std::size_t i = 0; edge.a == edge.b && i < size; ++i) {
-            if (point_on_segment(points_, orientation, edge.a, site(i),
-                                 site(i + 1))) {
-                return PolygonVertex{
-                    edge.polygon, edge.ring, static_cast<std::uint32_t>(i)};
-            }
-        }
-        throw std::logic_error("polygon error is not at a listed edge");
-    };
-    return {kind, listed(at), listed(other),
-            conflict_location(points_, orientation,
-                              at.a, at.b, other.a, other.b)};
-}
-
-// Fills `rings` with the outer ring counterclockwise, then holes clockwise.
-std::optional<PolygonError> Triangulator::Impl::prepare_polygon_rings(
-    std::uint32_t polygon, Rings& rings) const {
-    const PolygonDomain& domain = constraints_.polygons[polygon];
-    const auto& sites = constraints_.original_to_site;
-    rings.reserve(domain.holes.size() + 1);
-    Ring sorted;
-    for (std::uint32_t r = 0; r <= domain.holes.size(); ++r) {
-        const auto& input = listed_ring(domain, r);
-        Ring& ring = rings.emplace_back();
-        ring.reserve(input.size());
-        // Points repeated in a row, or to close the ring, count once.
-        for (std::uint32_t i = 0; i < input.size(); ++i) {
-            if (input[i] >= sites.size()) {
-                const PolygonVertex at{polygon, r, i};
-                return PolygonError{
-                    PolygonErrorKind::IndexOutOfRange, at, at, std::nullopt};
-            }
-            const SiteIndex site = sites[input[i]];
-            if (ring.empty() || ring.back() != site) ring.push_back(site);
-        }
-        while (ring.size() > 1 && ring.front() == ring.back()) {
-            ring.pop_back();
-        }
-        if (ring.size() < 3) {
-            if (ring.empty()) {
-                const PolygonVertex at{polygon, r, 0};
-                return PolygonError{
-                    PolygonErrorKind::TooFewVertices, at, at, std::nullopt};
-            }
-            const BoundaryEdge at{polygon, r, ring[0], ring[0]};
-            return polygon_error(PolygonErrorKind::TooFewVertices, at, at);
-        }
-        sorted = ring;
-        std::sort(sorted.begin(), sorted.end());
-        const auto repeat = std::adjacent_find(sorted.begin(), sorted.end());
-        if (repeat != sorted.end()) {
-            const BoundaryEdge at{polygon, r, *repeat, *repeat};
-            PolygonError error =
-                polygon_error(PolygonErrorKind::RepeatedVertex, at, at);
-            // Name the first listing that begins a second visit.
-            std::uint32_t vertex = error.other.vertex;
-            while (sites[input[vertex]] == *repeat) ++vertex;
-            while (sites[input[vertex]] != *repeat) ++vertex;
-            error.at.vertex = vertex;
-            return error;
-        }
-    }
-
-    const auto orientation = [&](SiteIndex a, SiteIndex b, SiteIndex c) {
-        return orient(a, b, c);
-    };
-
-    for (std::uint32_t i = 0; i < rings.size(); ++i) {
-        const Ring& ring = rings[i];
-        if (auto defect = find_ring_defect(points_, orientation, ring)) {
-            auto [first, second] = *defect;
-            const bool wraps = first == 0 && second + 1 == ring.size();
-            if (wraps) {
-                std::swap(first, second);
-            }
-            const auto edge = [&](std::size_t start) {
-                return BoundaryEdge{
-                    polygon, i, ring[start], ring[(start + 1) % ring.size()]};
-            };
-            return polygon_error(
-                wraps || second == first + 1
-                    ? PolygonErrorKind::OverlappingEdges
-                    : PolygonErrorKind::SelfIntersection,
-                edge(first), edge(second));
-        }
-        normalize_ring_winding(
-            points_, orientation, rings[i], i == 0);
-    }
-
-    // Winding is now fixed: cached edge indices remain valid until validation ends.
-    // A single ring has no cross-ring checks and needs no additional storage.
-    std::vector<EdgeBounds> bounds;
-    std::vector<std::optional<BoxIndex>> indexes;
-    if (rings.size() > 1) {
-        bounds.reserve(rings.size());
-        for (const Ring& ring : rings) {
-            bounds.push_back(ring_bounds(points_, ring));
-        }
-        indexes.resize(rings.size());
-    }
-    std::vector<SiteIndex> shared_vertices;
-    std::vector<std::pair<SiteIndex, std::size_t>> contacts;
-    std::vector<std::pair<std::size_t, std::size_t>> touching_pairs;
-    const auto pairs = overlapping_pairs(bounds);
-    for (const auto& [first, second] : pairs) {
-        const std::size_t indexed = rings[first].size() >= rings[second].size()
-                                        ? first : second;
-        const BoxIndex* index = nullptr;
-        if (rings[indexed].size() >= kIndexedRingSize) {
-            if (!indexes[indexed]) {
-                indexes[indexed].emplace(points_, rings[indexed]);
-            }
-            index = &*indexes[indexed];
-        }
-        shared_vertices.clear();
-        EdgePair found;
-        if (rings_conflict(points_, orientation, rings[first], rings[second],
-                           first == 0, index, found, shared_vertices)) {
-            return polygon_error(
-                PolygonErrorKind::RingsIntersect,
-                {polygon, second, found.c, found.d},
-                {polygon, first, found.a, found.b});
-        }
-        if (!shared_vertices.empty()) {
-            touching_pairs.emplace_back(first, second);
-            for (const SiteIndex site : shared_vertices) {
-                contacts.emplace_back(site, first);
-                contacts.emplace_back(site, second);
-            }
-        }
-    }
-    const std::size_t cycle = find_contact_cycle(contacts, rings.size());
-    if (cycle < contacts.size()) {
-        const auto contact = [&](std::size_t i) {
-            const auto [site, ring] = contacts[i];
-            return BoundaryEdge{
-                polygon, static_cast<std::uint32_t>(ring), site, site};
-        };
-        // The preceding contact is another ring at the same site.
-        return polygon_error(PolygonErrorKind::DisconnectedInterior,
-                             contact(cycle), contact(cycle - 1));
-    }
-    const auto first_vertex = [&](std::uint32_t ring) {
-        const SiteIndex site = sites[listed_ring(domain, ring).front()];
-        return BoundaryEdge{polygon, ring, site, site};
-    };
-    // The contact tests already settle containment for touching pairs; a
-    // first-vertex ray test is valid only for separated boundaries.
-    const auto touches = [&](std::size_t first, std::size_t second) {
-        return std::binary_search(touching_pairs.begin(), touching_pairs.end(),
-                                  std::make_pair(first, second));
-    };
-
-    for (std::uint32_t hole = 1; hole < rings.size(); ++hole) {
-        if (touches(0, hole)) continue;
-        if (!point_in_ring(
-                points_,
-                orientation,
-                rings[hole].front(),
-                rings.front(),
-                indexes[0] ? &*indexes[0] : nullptr)) {
-            return polygon_error(PolygonErrorKind::HoleOutsideOuterRing,
-                                 first_vertex(hole), first_vertex(0));
-        }
-    }
-    for (const auto& [first, second] : pairs) {
-        if (first == 0 || touches(first, second)) continue;
-        const auto& a = points_[rings[first].front()];
-        const auto& b = points_[rings[second].front()];
-        if ((bounds[second].contains(a.x, a.y) && point_in_ring(
-                points_, orientation, rings[first].front(), rings[second])) ||
-            (bounds[first].contains(b.x, b.y) && point_in_ring(
-                points_, orientation, rings[second].front(), rings[first]))) {
-            return polygon_error(PolygonErrorKind::NestedHoles,
-                                 first_vertex(second), first_vertex(first));
-        }
-    }
-    return std::nullopt;
-}
-
-// Appends to any errors already found; those polygons are not examined again.
-std::vector<std::vector<std::vector<std::uint32_t>>>
-Triangulator::Impl::prepare_polygon_domains(
-    std::vector<PolygonError>& errors) const {
-    struct Candidate {
-        std::uint32_t polygon;
-        Rings rings;
-        EdgeBounds bounds;  // Of the outer ring.
-        bool accepted = false;
-        std::optional<Boundary> boundary;
-    };
-    const std::size_t count = constraints_.polygons.size();
-    std::vector<Candidate> candidates;
-    candidates.reserve(count);
-    const auto orientation = [&](SiteIndex a, SiteIndex b, SiteIndex c) {
-        return orient(a, b, c);
-    };
-
-    std::vector<bool> examined(count, false);
-    for (const PolygonError& error : errors) {
-        examined[error.at.polygon] = true;
-    }
-    for (std::uint32_t polygon = 0; polygon < count; ++polygon) {
-        if (examined[polygon]) continue;
-        Candidate candidate{polygon, {}, {}, false, {}};
-        if (auto error = prepare_polygon_rings(polygon, candidate.rings)) {
-            errors.push_back(*error);
-        } else {
-            candidate.bounds = ring_bounds(points_, candidate.rings.front());
-            candidates.push_back(std::move(candidate));
-        }
-    }
-
-    std::optional<BoxIndex> index;
-    if (candidates.size() > 1) {
-        index.emplace(candidates.size(), [&](std::size_t i) {
-            return candidates[i].bounds;
-        });
-    }
-    const auto boundary = [&](Candidate& candidate) -> const Boundary& {
-        if (!candidate.boundary) {
-            candidate.boundary.emplace(points_, candidate.rings);
-        }
-        return *candidate.boundary;
-    };
-    // A polygon conflicts only with accepted ones, so the earlier of two
-    // overlapping polygons is kept.
-    std::vector<std::size_t> nearby;
-    for (std::size_t i = 0; i < candidates.size(); ++i) {
-        Candidate& later = candidates[i];
-        later.accepted = true;
-        if (!index) continue;
-        nearby.clear();
-        index->any_overlap(later.bounds, [&](std::size_t j) {
-            if (j < i && candidates[j].accepted) nearby.push_back(j);
-            return false;
-        });
-        std::sort(nearby.begin(), nearby.end());
-        for (const std::size_t j : nearby) {
-            Candidate& earlier = candidates[j];
-            const auto conflict = find_interior_overlap(
-                points_, orientation, boundary(earlier), boundary(later));
-            if (!conflict) continue;
-            const auto side = [&](const Candidate& candidate, std::size_t e) {
-                const Boundary::Edge& edge = candidate.boundary->edges[e];
-                if (conflict->contact) {
-                    return BoundaryEdge{
-                        candidate.polygon, edge.ring, edge.a, edge.b};
-                }
-                const SiteIndex site = constraints_.original_to_site[
-                    listed_ring(constraints_.polygons[candidate.polygon],
-                                edge.ring).front()];
-                return BoundaryEdge{candidate.polygon, edge.ring, site, site};
-            };
-            errors.push_back(polygon_error(
-                PolygonErrorKind::PolygonsOverlap,
-                side(later, conflict->second),
-                side(earlier, conflict->first)));
-            later.accepted = false;
-            later.boundary.reset();
-            break;
-        }
-    }
-    std::sort(errors.begin(), errors.end(),
-              [](const PolygonError& lhs, const PolygonError& rhs) {
-                  return lhs.at.polygon < rhs.at.polygon;
-              });
-    if (strict_polygons_ && !errors.empty()) {
-        throw PolygonValidationError(std::move(errors));
-    }
-    std::vector<Rings> domains;
-    domains.reserve(candidates.size());
-    for (Candidate& candidate : candidates) {
-        if (candidate.accepted) domains.push_back(std::move(candidate.rings));
-    }
-    return domains;
-}
-
-// Reports polygons that alone exceed the supported coordinate range, as one
-// stray vertex can make them do.
-std::vector<PolygonError> Triangulator::Impl::find_out_of_range_polygons()
-    const {
-    std::vector<PolygonError> errors;
-    std::vector<std::int32_t> xs;
-    std::vector<std::int32_t> ys;
-    for (std::uint32_t p = 0; p < constraints_.polygons.size(); ++p) {
-        const PolygonDomain& polygon = constraints_.polygons[p];
-        xs.clear();
-        ys.clear();
-        const auto each_vertex = [&](const auto& visit) {
-            for (std::uint32_t r = 0; r <= polygon.holes.size(); ++r) {
-                const auto& ring = listed_ring(polygon, r);
-                for (std::uint32_t v = 0; v < ring.size(); ++v) {
-                    // Sites are still in input order here.
-                    if (ring[v] < points_.size()) {
-                        visit(points_[ring[v]], PolygonVertex{p, r, v});
-                    }
-                }
-            }
-        };
-        each_vertex([&](const Site& site, const PolygonVertex&) {
-            xs.push_back(site.x);
-            ys.push_back(site.y);
-        });
-        if (xs.empty()) continue;
-        const auto span = [](const std::vector<std::int32_t>& values) {
-            const auto [low, high] =
-                std::minmax_element(values.begin(), values.end());
-            return static_cast<std::uint64_t>(std::int64_t{*high} - *low);
-        };
-        if (detail::predicate_width_for_spans(span(xs), span(ys)) !=
-            PredicateWidth::Unsupported) {
-            continue;
-        }
-        // The median is robust, so the farthest vertex from it is the stray.
-        const auto median = [](std::vector<std::int32_t>& values) {
-            const auto middle = values.begin() +
-                static_cast<std::ptrdiff_t>(values.size() / 2);
-            std::nth_element(values.begin(), middle, values.end());
-            return std::int64_t{*middle};
-        };
-        const std::int64_t x = median(xs);
-        const std::int64_t y = median(ys);
-        std::int64_t farthest = -1;
-        PolygonError error{PolygonErrorKind::CoordinateRange, {}, {}, {}};
-        each_vertex([&](const Site& site, const PolygonVertex& vertex) {
-            const std::int64_t distance =
-                std::max(std::abs(site.x - x), std::abs(site.y - y));
-            if (distance > farthest) {
-                farthest = distance;
-                error.at = error.other = vertex;
-                error.location = Point{site.x, site.y};
-            }
-        });
-        errors.push_back(error);
-    }
-    return errors;
-}
-
-// Removes sites listed only by skipped polygons and returns whether any were.
-// Sites are in input order until the topology is built, and afterwards are
-// found through original_to_site.
-bool Triangulator::Impl::drop_skipped_points(
-    const std::vector<PolygonError>& errors, bool topology_built) {
-    std::vector<bool> dropped(input_point_count_, false);
-    std::vector<bool> skipped(constraints_.polygons.size(), false);
-    for (const PolygonError& error : errors) {
-        skipped[error.at.polygon] = true;
-    }
-    for (const bool mark : {true, false}) {
-        for (std::size_t p = 0; p < skipped.size(); ++p) {
-            if (skipped[p] != mark) continue;
-            const PolygonDomain& polygon = constraints_.polygons[p];
-            for (std::uint32_t r = 0; r <= polygon.holes.size(); ++r) {
-                for (const std::uint32_t index : listed_ring(polygon, r)) {
-                    if (index < dropped.size()) dropped[index] = mark;
-                }
-            }
-        }
-    }
-    for (const Constraint& segment : constraints_.segments) {
-        dropped[segment.i0] = dropped[segment.i1] = false;
-    }
-    std::vector<bool> keep(points_.size(), false);
-    for (std::size_t i = 0; i < dropped.size(); ++i) {
-        // Points dropped before the build have no site.
-        const std::uint32_t site = topology_built
-            ? constraints_.original_to_site[i] : static_cast<std::uint32_t>(i);
-        if (!dropped[i] && site != kDeletedEdge) keep[site] = true;
-    }
-    std::size_t kept = 0;
-    for (std::size_t i = 0; i < points_.size(); ++i) {
-        if (keep[i]) points_[kept++] = points_[i];
-    }
-    const bool changed = kept != points_.size();
-    points_.resize(kept);
-    if (changed) update_bounds();
-    return changed;
-}
-
-std::uint32_t Triangulator::Impl::first_boundary_edge(
-    std::uint32_t origin,
-    std::uint32_t destination) const {
-    std::uint32_t edge = find_edge(origin, destination);
-    if (edge == kDeletedEdge) {
-        edge = first_collinear_edge(origin, destination);
-    }
-    if (edge == kDeletedEdge || !is_constrained(edge)) {
-        throw std::logic_error(
-            "polygon boundary recovery did not create an edge chain");
-    }
-    return edge;
-}
-
-void Triangulator::Impl::mark_polygon_excluded_faces(
-    const std::vector<Rings>& domains) {
-    constexpr std::uint8_t kBoundaryBit = 1;
-    constexpr std::uint8_t kExcludedBit = 2;
-    constexpr std::uint8_t kInteriorBit = 4;
-    std::vector<std::uint8_t> marks(constraints_.edge_flags.size(), 0);
-
-    // Standalone constraints protect edges during recovery and legalization,
-    // but only polygon boundaries stop the exclusion flood. Mark every dart
-    // in each recovered boundary chain, including unlisted collinear sites.
-    // Interiors are on the left of both outer rings and holes.
-    std::vector<std::uint32_t> right_sides;
-    for (const Rings& rings : domains) {
-        for (const Ring& ring : rings) {
-            for (std::size_t i = 0; i < ring.size(); ++i) {
-                std::uint32_t origin = ring[i];
-                const std::uint32_t destination =
-                    ring[(i + 1) % ring.size()];
-                while (origin != destination) {
-                    const std::uint32_t edge =
-                        first_boundary_edge(origin, destination);
-                    marks[edge] |= kBoundaryBit | kInteriorBit;
-                    marks[sym(edge)] |= kBoundaryBit;
-                    right_sides.push_back(sym(edge));
-                    origin = dest(edge);
-                }
-            }
-        }
-    }
-
-    const auto exclude_component = [&](std::uint32_t initial_seed) {
-        std::deque<std::uint32_t> pending = {initial_seed};
-        while (!pending.empty()) {
-            const std::uint32_t seed = pending.front();
-            pending.pop_front();
-            if (seed >= marks.size() ||
-                (marks[seed] & kExcludedBit) != 0) {
-                continue;
-            }
-
-            std::uint32_t edge = seed;
-            std::size_t face_size = 0;
-            do {
-                if (edge >= marks.size() || !is_live_edge(edge)) {
-                    throw std::logic_error(
-                        "polygon face flood reached invalid topology");
-                }
-                marks[edge] |= kExcludedBit;
-                // All origin-based lookups are complete. Face traversal only
-                // follows links, so write the final export mark while here.
-                arena_.origin[edge] |= kVisitedBit;
-                const std::uint32_t neighbor = sym(edge);
-                if ((marks[edge] & kBoundaryBit) == 0 &&
-                    (marks[neighbor] & kExcludedBit) == 0) {
-                    pending.push_back(neighbor);
-                }
-                edge = lnext(edge);
-                ++face_size;
-                if (face_size > marks.size()) {
-                    throw std::logic_error(
-                        "polygon face flood did not close a face");
-                }
-            } while (edge != seed);
-        }
-    };
-
-    exclude_component(outer_seed_);
-    // Holes, and gaps enclosed by touching polygons, are the faces across a
-    // boundary that no polygon claims and the exterior flood did not reach.
-    for (const std::uint32_t seed : right_sides) {
-        if ((marks[seed] & (kInteriorBit | kExcludedBit)) == 0) {
-            exclude_component(seed);
-        }
-    }
-}
 
 }  // namespace delaunay32

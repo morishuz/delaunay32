@@ -5,6 +5,7 @@
 #include "delaunay32/delaunay.hpp"
 #include "edge_arena.hpp"
 #include "internal.hpp"
+#include "polygon.hpp"
 
 namespace delaunay32 {
 
@@ -29,12 +30,7 @@ struct Triangulator::Impl {
     static constexpr std::uint8_t kConstrainedBit = 0x01U;
     static constexpr std::uint8_t kLegalizationQueuedBit = 0x02U;
 
-    struct Site {
-        std::int32_t x = 0;
-        std::int32_t y = 0;
-        std::uint32_t original = 0;
-        std::uint32_t lift = 0;
-    };
+    using Site = detail::Site;
 
     struct SiteLessXY {
         bool operator()(const Site& a, const Site& b) const noexcept {
@@ -257,31 +253,13 @@ struct Triangulator::Impl {
         std::uint32_t b) const;
     void legalize_unconstrained_edges(
         std::vector<std::uint32_t>& legalization_queue);
-    // A boundary edge between two sites, or a single vertex when a == b.
-    struct BoundaryEdge {
-        std::uint32_t polygon;
-        std::uint32_t ring;
-        std::uint32_t a;
-        std::uint32_t b;
-    };
-    PolygonError polygon_error(
-        PolygonErrorKind kind,
-        const BoundaryEdge& at,
-        const BoundaryEdge& other) const;
-    std::optional<PolygonError> prepare_polygon_rings(
-        std::uint32_t polygon,
-        std::vector<std::vector<std::uint32_t>>& rings) const;
-    std::vector<std::vector<std::vector<std::uint32_t>>>
-    prepare_polygon_domains(std::vector<PolygonError>& errors) const;
-    std::vector<PolygonError> find_out_of_range_polygons() const;
     bool drop_skipped_points(
         const std::vector<PolygonError>& errors, bool topology_built);
     std::uint32_t first_boundary_edge(
         std::uint32_t origin,
         std::uint32_t destination) const;
     void mark_polygon_excluded_faces(
-        const std::vector<
-            std::vector<std::vector<std::uint32_t>>>& domains);
+        const std::vector<detail::Rings>& domains);
     void finish_triangle_export();
     void finish_full_export();
     void export_hull();

@@ -59,6 +59,7 @@ add_library(
     src/export.cpp
     src/edge_arena.hpp
     src/internal.hpp
+    src/polygon.hpp
     src/predicates.hpp
     src/triangulator_impl.hpp
     src/polygon.cpp

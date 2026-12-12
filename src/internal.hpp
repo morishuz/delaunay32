@@ -4,6 +4,7 @@
 
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <functional>
 #include <mutex>
@@ -11,6 +12,21 @@
 #include <vector>
 
 namespace delaunay32::detail {
+
+// A deduplicated input point. `lift` caches the squared distance from the
+// bounds' minimum corner when it fits the narrow predicates.
+struct Site {
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::uint32_t original = 0;
+    std::uint32_t lift = 0;
+};
+
+// Twice the signed area of abc: positive when counterclockwise.
+inline std::int64_t orient(const Site& a, const Site& b, const Site& c) {
+    return (std::int64_t{b.x} - a.x) * (std::int64_t{c.y} - a.y) -
+           (std::int64_t{b.y} - a.y) * (std::int64_t{c.x} - a.x);
+}
 
 // Internal control-flow signal used to retry a valid triangulation through the
 // growable serial allocator. Keeping this distinct from allocation failures and

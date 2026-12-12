@@ -743,13 +743,7 @@ std::int64_t Triangulator::Impl::orient(
     std::uint32_t a,
     std::uint32_t b,
     std::uint32_t c) const {
-    const Site& pa = points_[a];
-    const Site& pb = points_[b];
-    const Site& pc = points_[c];
-    return (static_cast<std::int64_t>(pb.x) - pa.x) *
-               (static_cast<std::int64_t>(pc.y) - pa.y) -
-           (static_cast<std::int64_t>(pb.y) - pa.y) *
-               (static_cast<std::int64_t>(pc.x) - pa.x);
+    return detail::orient(points_[a], points_[b], points_[c]);
 }
 
 bool Triangulator::Impl::left_of(
