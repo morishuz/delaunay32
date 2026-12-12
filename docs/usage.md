@@ -74,7 +74,8 @@ input index.
 
 Orientation and in-circle decisions are exact for every accepted input. Large
 absolute offsets are allowed; the supported range depends on the x and y
-spans. Inputs outside the certified predicate range throw
+spans, and spans up to `Triangulator::kMaxCoordinateSpan` on both axes are
+always accepted. Inputs outside the certified predicate range throw
 `std::invalid_argument`.
 
 ## Problem lifecycle
@@ -117,7 +118,9 @@ triangulator.set_options(options);
 
 `thread_count = 1` selects the serial path and is the default. Zero selects
 the hardware thread count. A larger value requests that many threads, subject
-to the implementation limit. Small inputs still use the serial path.
+to the implementation limit. Small inputs still use the serial path. The
+same input and thread count always produce the same output, including
+triangle order.
 
 One `Triangulator` is not safe for concurrent calls. Use independent
 instances for independent concurrent problems.

@@ -3,10 +3,11 @@
 Notable changes to Delaunay32 are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.9.0 - 2026-12-12
 
 ### Migration
 
+- Rebuild all consumers. Versioned CMake consumers should request 0.9.
 - `Triangulator::kFastCoordinateSpan`, `predicate_width_for_spans()` and
   `int64_wide_intermediates_for_spans()` are no longer public. Use
   `kMaxCoordinateSpan` for the supported range and `report.predicate_width`
@@ -14,6 +15,9 @@ Notable changes to Delaunay32 are documented here. The project follows
 
 ### Changed
 
+- Return identical output, including triangle and halfedge order, for the
+  same input and thread count. Parallel runs previously ordered triangles by
+  thread timing.
 - Validate rings with many long, overlapping edges in near n log n time
   instead of quadratic time; a 200k-vertex spiky ring drops from 8.2 s to
   well under a second.
