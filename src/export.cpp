@@ -17,77 +17,33 @@ void Triangulator::Impl::mark_outer_face() {
     } while (outer != outer_seed_);
 }
 
-void Triangulator::Impl::export_triangles() {
-    triangles_out_.clear();
-    triangles_out_.reserve(points_.size() * 2);
-
+void Triangulator::Impl::finish_triangle_export() {
     mark_outer_face();
-
-    for (const EdgeRange range : arena_.ranges) {
-        for (std::uint32_t start = range.first; start < range.last; ++start) {
-            if ((arena_.origin[start] & kVisitedBit) != 0) {
-                continue;
-            }
-            const std::uint32_t second = lnext(start);
-            const std::uint32_t third = lnext(second);
-            const std::uint32_t a = org(start);
-            const std::uint32_t b = org(second);
-            const std::uint32_t c = org(third);
-            arena_.origin[start] |= kVisitedBit;
-            arena_.origin[second] |= kVisitedBit;
-            arena_.origin[third] |= kVisitedBit;
-            triangles_out_.push_back({
-                points_[a].original,
-                points_[b].original,
-                points_[c].original,
-            });
-        }
-    }
-}
-
-void Triangulator::Impl::export_triangles_parallel(
-    std::size_t thread_count,
-    detail::WorkerTeam& workers) {
-    const std::size_t worker_count =
-        std::min(thread_count, arena_.ranges.size());
-    if (worker_count <= 1) {
-        export_triangles();
-        return;
-    }
-
-    mark_outer_face();
-
+    const std::size_t worker_count = range_workers();
     export_scratch_.resize(worker_count);
-    const std::size_t expected_triangles =
-        (points_.size() * 2 + worker_count - 1) / worker_count;
-    for (std::vector<Triangle>& buffer : export_scratch_) {
-        buffer.clear();
-        buffer.reserve(expected_triangles);
-    }
-    std::vector<std::size_t> counts(worker_count, 0);
+    triangles_out_.clear();
     std::vector<std::size_t> offsets(worker_count + 1, 0);
     ThreadBarrier barrier(worker_count);
 
-    // Export keeps all phases in one worker lifetime. The barrier is abortable
-    // so a failed buffer growth or output resize releases waiting peers.
+    // Worker 0 writes its faces straight into the output; the others buffer
+    // theirs and copy them behind it once the total is known:
     //
-    //   face walks into worker buffers -> caller prefix sum/resize
-    //                                  -> parallel contiguous copies
+    //   face walks -> worker 0 prefix sum/resize -> contiguous copies
     //
-    // Contiguous range partitions preserve the previous deterministic face
-    // order. A face is owned by its smallest dart index, so workers never
-    // mutate visited state while scanning.
+    // Contiguous range partitions keep the face order deterministic. A face is
+    // owned by its smallest dart index, so the scan never mutates shared state.
     const auto run = [&](std::size_t worker_index) {
+        std::vector<Triangle>& buffer = worker_index == 0
+                                            ? triangles_out_
+                                            : export_scratch_[worker_index];
         try {
-            std::vector<Triangle> buffer;
-            buffer.swap(export_scratch_[worker_index]);
+            buffer.clear();
+            buffer.reserve(points_.size() * 2 / worker_count + 1);
             const std::size_t first_range =
                 arena_.ranges.size() * worker_index / worker_count;
             const std::size_t last_range =
                 arena_.ranges.size() * (worker_index + 1) / worker_count;
-            for (std::size_t index = first_range;
-                 index < last_range;
-                 ++index) {
+            for (std::size_t index = first_range; index < last_range; ++index) {
                 const EdgeRange range = arena_.ranges[index];
                 std::uint32_t second = 0;
                 std::uint32_t third = 0;
@@ -103,43 +59,33 @@ void Triangulator::Impl::export_triangles_parallel(
                     }
                 }
             }
-            counts[worker_index] = buffer.size();
-
+            offsets[worker_index + 1] = buffer.size();
             if (!barrier.wait()) {
                 return;
             }
             if (worker_index == 0) {
                 for (std::size_t i = 0; i < worker_count; ++i) {
-                    offsets[i + 1] = offsets[i] + counts[i];
+                    offsets[i + 1] += offsets[i];
                 }
                 triangles_out_.resize(offsets.back());
             }
-
             if (!barrier.wait()) {
                 return;
             }
-            std::copy(
-                buffer.begin(),
-                buffer.end(),
-                triangles_out_.begin() +
-                    static_cast<std::ptrdiff_t>(offsets[worker_index]));
-            buffer.clear();
-            export_scratch_[worker_index].swap(buffer);
+            if (worker_index != 0) {
+                std::copy(
+                    buffer.begin(),
+                    buffer.end(),
+                    triangles_out_.begin() +
+                        static_cast<std::ptrdiff_t>(offsets[worker_index]));
+                buffer.clear();
+            }
         } catch (...) {
             barrier.abort();
             throw;
         }
     };
-    workers.run(worker_count, run);
-}
-
-void Triangulator::Impl::finish_triangle_export() {
-    if (active_thread_count_ > 1) {
-        export_triangles_parallel(
-            active_thread_count_, *worker_team_);
-    } else {
-        export_triangles();
-    }
+    run_workers(worker_count, run);
 }
 
 }  // namespace delaunay32

@@ -128,6 +128,20 @@ struct Triangulator::Impl {
     static void require_point_count(std::size_t point_count);
     void require_ready_problem() const;
     detail::WorkerTeam* ensure_worker_team(std::size_t thread_count);
+    // Runs operation(0..count-1); a single worker runs on the calling thread.
+    template <typename Operation>
+    void run_workers(std::size_t count, const Operation& operation) {
+        if (count <= 1) {
+            operation(std::size_t{0});
+        } else {
+            worker_team_->run(count, operation);
+        }
+    }
+    // Workers for a pass over the edge ranges.
+    std::size_t range_workers() const {
+        return std::max<std::size_t>(
+            1, std::min(active_thread_count_, arena_.ranges.size()));
+    }
     void load_int_points(const std::vector<Point>& points);
     void update_bounds();
     PredicateWidth loaded_predicate_width() const;
@@ -138,8 +152,7 @@ struct Triangulator::Impl {
         std::vector<std::uint32_t>&& representatives);
     void sort_points_morton(
         std::size_t thread_count,
-        std::uint32_t maximum_key,
-        detail::WorkerTeam* workers);
+        std::uint32_t maximum_key);
     void mark_outer_face();
     template <
         bool WidePredicates,
@@ -271,15 +284,6 @@ struct Triangulator::Impl {
             std::vector<std::vector<std::uint32_t>>>& domains);
     void finish_triangle_export();
     void finish_full_export();
-    void export_triangles();
-    void export_triangles_parallel(
-        std::size_t thread_count,
-        detail::WorkerTeam& workers);
-    void export_full_result();
-    void export_full_result_parallel(
-        std::size_t thread_count,
-        detail::WorkerTeam& workers);
-    void prepare_full_export();
     void export_hull();
     static std::size_t checked_flat_edge_count(
         std::size_t triangle_count);
@@ -292,8 +296,11 @@ struct Triangulator::Impl {
             return false;
         }
         second = lnext(start);
+        if (second < start) {
+            return false;
+        }
         third = lnext(second);
-        return start <= second && start <= third;
+        return start <= third;
     }
 
     static std::uint32_t sym(std::uint32_t edge) { return edge ^ 1U; }

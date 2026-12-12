@@ -26,25 +26,6 @@ std::size_t Triangulator::Impl::checked_flat_edge_count(
     return edge_count;
 }
 
-void Triangulator::Impl::prepare_full_export() {
-    halfedges_out_.clear();
-    hull_out_.clear();
-
-    // The outer darts have no opposite output edge. arena_.next is no longer
-    // needed by face traversal, so reuse it as a dense dart-to-output-edge
-    // map instead of allocating and populating a hash table.
-    std::uint32_t outer = outer_seed_;
-    do {
-        const std::uint32_t next = lnext(outer);
-        arena_.origin[outer] |= kVisitedBit;
-        outer = next;
-    } while (outer != outer_seed_);
-
-    // Every retained face will populate its map entries. Outer and clipped
-    // faces already carry kVisitedBit, so opposite-edge resolution can reject
-    // those darts directly without clearing the complete map first.
-}
-
 void Triangulator::Impl::export_hull() {
     std::uint32_t outer = outer_seed_;
     do {
@@ -73,144 +54,87 @@ void Triangulator::Impl::export_hull() {
     std::rotate(hull_out_.begin(), start, hull_out_.end());
 }
 
-void Triangulator::Impl::export_full_result() {
+void Triangulator::Impl::finish_full_export() {
+    mark_outer_face();
+    const std::size_t worker_count = range_workers();
     triangles_out_.clear();
-    triangles_out_.reserve(points_.size() * 2);
-    prepare_full_export();
-
-    for (const EdgeRange range : arena_.ranges) {
-        for (std::uint32_t start = range.first; start < range.last; ++start) {
-            std::uint32_t second = 0;
-            std::uint32_t third = 0;
-            if (!find_export_face(start, second, third)) {
-                continue;
-            }
-            const std::size_t flat_edge = triangles_out_.size() * 3;
-            if (flat_edge >
-                static_cast<std::size_t>(
-                    std::numeric_limits<std::uint32_t>::max() - 2U)) {
-                throw std::length_error(
-                    "internal halfedge index range exceeded");
-            }
-            // Keep the face's darts until every dart-to-output entry exists.
-            // Reuse this buffer so adjacency can be written in output order.
-            triangles_out_.push_back({start, second, third});
-            arena_.next[start] = static_cast<std::uint32_t>(flat_edge);
-            arena_.next[second] =
-                static_cast<std::uint32_t>(flat_edge + 1);
-            arena_.next[third] =
-                static_cast<std::uint32_t>(flat_edge + 2);
-        }
-    }
-    halfedges_out_.resize(
-        checked_flat_edge_count(triangles_out_.size()));
-
-    // Convert the temporary dart triples only after the complete map is ready.
-    // Visit only retained faces and write halfedges in contiguous output order.
-    std::size_t flat_edge = 0;
-    for (Triangle& triangle : triangles_out_) {
-        for (const std::uint32_t dart :
-             {triangle.i0, triangle.i1, triangle.i2}) {
-            const std::uint32_t opposite = sym(dart);
-            halfedges_out_[flat_edge++] =
-                (arena_.origin[opposite] & kVisitedBit) != 0
-                    ? -1
-                    : static_cast<std::int64_t>(arena_.next[opposite]);
-        }
-        triangle = {
-            points_[org(triangle.i0)].original,
-            points_[org(triangle.i1)].original,
-            points_[org(triangle.i2)].original,
-        };
-    }
-    export_hull();
-}
-
-void Triangulator::Impl::export_full_result_parallel(
-    std::size_t thread_count,
-    detail::WorkerTeam& workers) {
-    const std::size_t worker_count =
-        std::min(thread_count, arena_.ranges.size());
-    if (worker_count <= 1) {
-        export_full_result();
-        return;
-    }
-
-    triangles_out_.clear();
-    prepare_full_export();
-    std::vector<std::size_t> counts(worker_count, 0);
+    halfedges_out_.clear();
+    hull_out_.clear();
     std::vector<std::size_t> offsets(worker_count + 1, 0);
     ThreadBarrier barrier(worker_count);
 
-    // Count faces, allocate exact output sizes, and store face darts in the
-    // triangle buffer while building the dart-to-output map. Once every worker
-    // has published its map entries, convert those triples to original vertex
-    // indices and write adjacent halfedges in contiguous output slices.
-    // An abortable barrier makes allocation failure phase-safe.
+    // Faces are first stored as dart triples while arena_.next, no longer
+    // needed for traversal, becomes a dense dart-to-output-edge map. Outer and
+    // clipped faces carry kVisitedBit, so their darts are never looked up.
+    //
+    //   worker 0 appends / others count -> prefix sum and resize
+    //     -> others store their faces -> convert darts to indices/halfedges
+    //
+    // Contiguous range partitions keep the face order deterministic.
     const auto run = [&](std::size_t worker_index) {
         try {
             const std::size_t first_range =
                 arena_.ranges.size() * worker_index / worker_count;
             const std::size_t last_range =
                 arena_.ranges.size() * (worker_index + 1) / worker_count;
-
-            std::size_t count = 0;
-            for (std::size_t index = first_range;
-                 index < last_range;
-                 ++index) {
-                const EdgeRange range = arena_.ranges[index];
-                for (std::uint32_t start = range.first;
-                     start < range.last;
-                     ++start) {
+            const auto for_each_face = [&](const auto& visit) {
+                for (std::size_t index = first_range;
+                     index < last_range;
+                     ++index) {
+                    const EdgeRange range = arena_.ranges[index];
                     std::uint32_t second = 0;
                     std::uint32_t third = 0;
-                    if (find_export_face(start, second, third)) {
-                        ++count;
+                    for (std::uint32_t start = range.first;
+                         start < range.last;
+                         ++start) {
+                        if (find_export_face(start, second, third)) {
+                            visit(start, second, third);
+                        }
                     }
                 }
-            }
-            counts[worker_index] = count;
+            };
+            const auto store = [&](std::size_t triangle, std::uint32_t a,
+                                   std::uint32_t b, std::uint32_t c) {
+                const auto flat_edge = static_cast<std::uint32_t>(triangle * 3);
+                triangles_out_[triangle] = {a, b, c};
+                arena_.next[a] = flat_edge;
+                arena_.next[b] = flat_edge + 1U;
+                arena_.next[c] = flat_edge + 2U;
+            };
 
+            std::size_t count = 0;
+            if (worker_index == 0) {
+                triangles_out_.reserve(points_.size() * 2 / worker_count + 1);
+                for_each_face([&](std::uint32_t a, std::uint32_t b,
+                                  std::uint32_t c) {
+                    triangles_out_.emplace_back();
+                    store(count++, a, b, c);
+                });
+            } else {
+                for_each_face([&](std::uint32_t, std::uint32_t,
+                                  std::uint32_t) { ++count; });
+            }
+            offsets[worker_index + 1] = count;
             if (!barrier.wait()) {
                 return;
             }
             if (worker_index == 0) {
                 for (std::size_t i = 0; i < worker_count; ++i) {
-                    offsets[i + 1] = offsets[i] + counts[i];
+                    offsets[i + 1] += offsets[i];
                 }
                 triangles_out_.resize(offsets.back());
-                halfedges_out_.resize(
-                    checked_flat_edge_count(offsets.back()));
+                halfedges_out_.resize(checked_flat_edge_count(offsets.back()));
             }
-
             if (!barrier.wait()) {
                 return;
             }
-            std::size_t triangle_index = offsets[worker_index];
-            for (std::size_t index = first_range;
-                 index < last_range;
-                 ++index) {
-                const EdgeRange range = arena_.ranges[index];
-                for (std::uint32_t start = range.first;
-                     start < range.last;
-                     ++start) {
-                    std::uint32_t second = 0;
-                    std::uint32_t third = 0;
-                    if (!find_export_face(start, second, third)) {
-                        continue;
-                    }
-                    const std::size_t flat_edge = triangle_index * 3;
-                    triangles_out_[triangle_index] = {start, second, third};
-                    arena_.next[start] =
-                        static_cast<std::uint32_t>(flat_edge);
-                    arena_.next[second] =
-                        static_cast<std::uint32_t>(flat_edge + 1);
-                    arena_.next[third] =
-                        static_cast<std::uint32_t>(flat_edge + 2);
-                    ++triangle_index;
-                }
+            if (worker_index != 0) {
+                std::size_t triangle = offsets[worker_index];
+                for_each_face([&](std::uint32_t a, std::uint32_t b,
+                                  std::uint32_t c) {
+                    store(triangle++, a, b, c);
+                });
             }
-
             if (!barrier.wait()) {
                 return;
             }
@@ -238,17 +162,8 @@ void Triangulator::Impl::export_full_result_parallel(
             throw;
         }
     };
-    workers.run(worker_count, run);
+    run_workers(worker_count, run);
     export_hull();
-}
-
-void Triangulator::Impl::finish_full_export() {
-    if (active_thread_count_ > 1) {
-        export_full_result_parallel(
-            active_thread_count_, *worker_team_);
-    } else {
-        export_full_result();
-    }
 }
 
 TriangulationResult Triangulator::Impl::make_result(

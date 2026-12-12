@@ -7,7 +7,6 @@
 #include <memory>
 #include <stdexcept>
 #include <thread>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -412,7 +411,7 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
         effective_threads > 1
             ? ensure_worker_team(effective_threads)
             : nullptr;
-    sort_points_morton(effective_threads, maximum_morton_key, workers);
+    sort_points_morton(effective_threads, maximum_morton_key);
     // Equal coordinates share a Morton key. Keep the unique-input scan
     // write-free; SiteLessXY puts the lowest original index first, and only
     // the suffix after the first duplicate needs in-place compaction.
@@ -565,181 +564,81 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
 
 void Triangulator::Impl::sort_points_morton(
     std::size_t thread_count,
-    std::uint32_t maximum_key,
-    detail::WorkerTeam* workers) {
-    static constexpr unsigned kRadixBits = 10;
-    static constexpr std::uint32_t kRadixSize = 1U << kRadixBits;
-    static constexpr std::uint32_t kRadixMask = kRadixSize - 1U;
+    std::uint32_t maximum_key) {
+    // Stable LSD radix sort with at most three passes of at most 11 bits.
+    unsigned key_bits = 1;
+    while (key_bits < 32 && (maximum_key >> key_bits) != 0) {
+        ++key_bits;
+    }
+    const unsigned pass_count = (key_bits + 10) / 11;
+    const unsigned digit_bits = (key_bits + pass_count - 1) / pass_count;
+    const std::size_t radix_size = std::size_t{1} << digit_bits;
+    const std::uint32_t radix_mask = static_cast<std::uint32_t>(radix_size - 1);
+    const std::size_t worker_count =
+        points_.size() >= kParallelRadixMinPoints ? thread_count : 1;
 
     sort_scratch_.resize(points_.size());
     morton_scratch_.resize(points_.size());
+    sort_counts_.assign(worker_count * radix_size, 0);
+    ThreadBarrier barrier(worker_count);
 
-    std::size_t pass_count = 1;
-    while (pass_count < 4 &&
-           (maximum_key >> (pass_count * kRadixBits)) != 0) {
-        ++pass_count;
-    }
+    // Each pass: private histograms -> barrier -> worker 0 assigns bucket
+    // offsets -> barrier -> disjoint stable scatter -> barrier. Workers own
+    // contiguous input slices, so assigning offsets in worker order preserves
+    // the input order within every bucket.
+    const auto run = [&](std::size_t worker_index) {
+        const std::size_t first =
+            points_.size() * worker_index / worker_count;
+        const std::size_t last =
+            points_.size() * (worker_index + 1) / worker_count;
+        std::uint32_t* counts =
+            sort_counts_.data() + worker_index * radix_size;
 
-    if (thread_count > 1 &&
-        points_.size() >= kParallelRadixMinPoints) {
-        // One stable radix pass:
-        //
-        //   private histograms -> barrier -> worker 0 assigns bucket offsets
-        //                      -> barrier -> disjoint stable scatter -> barrier
-        //
-        // Workers own contiguous input slices. Assigning offsets in worker
-        // order therefore preserves the input order within every bucket.
-        sort_counts_.assign(thread_count * kRadixSize, 0);
-        ThreadBarrier barrier(thread_count);
-        const auto run = [&](std::size_t worker_index) {
-            const std::size_t first =
-                points_.size() * worker_index / thread_count;
-            const std::size_t last =
-                points_.size() * (worker_index + 1) / thread_count;
-            std::uint32_t* counts =
-                sort_counts_.data() + worker_index * kRadixSize;
+        for (unsigned pass = 0; pass < pass_count; ++pass) {
+            std::fill(counts, counts + radix_size, 0);
+            const unsigned shift = pass * digit_bits;
+            const bool even = (pass & 1U) == 0;
+            const std::vector<Site>& input_points =
+                even ? points_ : sort_scratch_;
+            const std::vector<std::uint32_t>& input_keys =
+                even ? morton_keys_ : morton_scratch_;
+            std::vector<Site>& output_points = even ? sort_scratch_ : points_;
+            std::vector<std::uint32_t>& output_keys =
+                even ? morton_scratch_ : morton_keys_;
 
-            for (std::size_t pass = 0; pass < pass_count; ++pass) {
-                std::fill(counts, counts + kRadixSize, 0);
-                const unsigned shift =
-                    static_cast<unsigned>(pass * kRadixBits);
-                const std::vector<Site>& input_points =
-                    (pass & 1U) == 0 ? points_ : sort_scratch_;
-                const std::vector<std::uint32_t>& input_keys =
-                    (pass & 1U) == 0 ? morton_keys_ : morton_scratch_;
-                std::vector<Site>& output_points =
-                    (pass & 1U) == 0 ? sort_scratch_ : points_;
-                std::vector<std::uint32_t>& output_keys =
-                    (pass & 1U) == 0 ? morton_scratch_ : morton_keys_;
-
-                for (std::size_t i = first; i < last; ++i) {
-                    ++counts[(input_keys[i] >> shift) & kRadixMask];
-                }
-                barrier.wait();
-                if (worker_index == 0) {
-                    std::uint32_t offset = 0;
-                    for (std::size_t bucket = 0;
-                         bucket < kRadixSize;
-                         ++bucket) {
-                        for (std::size_t worker = 0;
-                             worker < thread_count;
-                             ++worker) {
-                            std::uint32_t& count =
-                                sort_counts_[worker * kRadixSize + bucket];
-                            const std::uint32_t next = offset + count;
-                            count = offset;
-                            offset = next;
-                        }
+            for (std::size_t i = first; i < last; ++i) {
+                ++counts[(input_keys[i] >> shift) & radix_mask];
+            }
+            barrier.wait();
+            if (worker_index == 0) {
+                std::uint32_t offset = 0;
+                for (std::size_t bucket = 0; bucket < radix_size; ++bucket) {
+                    for (std::size_t worker = 0;
+                         worker < worker_count;
+                         ++worker) {
+                        std::uint32_t& count =
+                            sort_counts_[worker * radix_size + bucket];
+                        const std::uint32_t next = offset + count;
+                        count = offset;
+                        offset = next;
                     }
                 }
-                barrier.wait();
-                for (std::size_t i = first; i < last; ++i) {
-                    const std::uint32_t key = input_keys[i];
-                    const std::uint32_t destination =
-                        counts[(key >> shift) & kRadixMask]++;
-                    output_points[destination] = input_points[i];
-                    output_keys[destination] = key;
-                }
-                barrier.wait();
             }
-        };
-
-        if (workers == nullptr) {
-            throw std::logic_error(
-                "parallel radix sort requires a worker team");
-        }
-        workers->run(thread_count, run);
-        if ((pass_count & 1U) != 0) {
-            points_.swap(sort_scratch_);
-            morton_keys_.swap(morton_scratch_);
-        }
-        return;
-    }
-
-    const auto sort_serial = [&](auto radix_bits) {
-        static constexpr unsigned kSerialRadixBits =
-            decltype(radix_bits)::value;
-        static constexpr std::uint32_t kSerialRadixSize =
-            1U << kSerialRadixBits;
-        static constexpr std::uint32_t kSerialRadixMask =
-            kSerialRadixSize - 1U;
-        static constexpr std::uint32_t kSerialLastRadixSize =
-            1U << (32U - 2U * kSerialRadixBits);
-
-        const unsigned serial_pass_count =
-            maximum_key <= kSerialRadixMask
-                ? 1U
-                : maximum_key < (1U << (2U * kSerialRadixBits)) ? 2U : 3U;
-        const std::size_t histogram_size =
-            serial_pass_count == 3
-                ? 2U * kSerialRadixSize + kSerialLastRadixSize
-                : serial_pass_count * kSerialRadixSize;
-        sort_counts_.assign(histogram_size, 0);
-
-        // Digit frequencies do not change when points are permuted. Count all
-        // active digits in one scan. Each stable scatter moves the point and
-        // its Morton key together.
-        if (serial_pass_count == 1) {
-            for (const std::uint32_t key : morton_keys_) {
-                ++sort_counts_[key & kSerialRadixMask];
-            }
-        } else if (serial_pass_count == 2) {
-            for (const std::uint32_t key : morton_keys_) {
-                ++sort_counts_[key & kSerialRadixMask];
-                ++sort_counts_[kSerialRadixSize +
-                               ((key >> kSerialRadixBits) & kSerialRadixMask)];
-            }
-        } else {
-            for (const std::uint32_t key : morton_keys_) {
-                ++sort_counts_[key & kSerialRadixMask];
-                ++sort_counts_[kSerialRadixSize +
-                               ((key >> kSerialRadixBits) & kSerialRadixMask)];
-                ++sort_counts_[2U * kSerialRadixSize +
-                               (key >> (2U * kSerialRadixBits))];
-            }
-        }
-
-        for (unsigned pass = 0; pass < serial_pass_count; ++pass) {
-            std::uint32_t* counts =
-                sort_counts_.data() + pass * kSerialRadixSize;
-            const std::uint32_t bucket_count =
-                pass == 2 ? kSerialLastRadixSize : kSerialRadixSize;
-            std::uint32_t offset = 0;
-            for (std::uint32_t bucket = 0; bucket < bucket_count; ++bucket) {
-                const std::uint32_t next = offset + counts[bucket];
-                counts[bucket] = offset;
-                offset = next;
-            }
-
-            const std::vector<Site>& input_points =
-                (pass & 1U) == 0 ? points_ : sort_scratch_;
-            const std::vector<std::uint32_t>& input_keys =
-                (pass & 1U) == 0 ? morton_keys_ : morton_scratch_;
-            std::vector<Site>& output_points =
-                (pass & 1U) == 0 ? sort_scratch_ : points_;
-            std::vector<std::uint32_t>& output_keys =
-                (pass & 1U) == 0 ? morton_scratch_ : morton_keys_;
-            const unsigned shift = pass * kSerialRadixBits;
-            for (std::size_t i = 0; i < input_points.size(); ++i) {
+            barrier.wait();
+            for (std::size_t i = first; i < last; ++i) {
                 const std::uint32_t key = input_keys[i];
                 const std::uint32_t destination =
-                    counts[(key >> shift) & (bucket_count - 1U)]++;
+                    counts[(key >> shift) & radix_mask]++;
                 output_points[destination] = input_points[i];
                 output_keys[destination] = key;
             }
-        }
-        if ((serial_pass_count & 1U) != 0) {
-            points_.swap(sort_scratch_);
-            morton_keys_.swap(morton_scratch_);
+            barrier.wait();
         }
     };
-
-    // Keep the smaller tables for keys that already fit in two 10-bit
-    // passes. Wider keys use at most three 11/11/10-bit passes.
-    if (maximum_key < (1U << (2U * kRadixBits))) {
-        sort_serial(std::integral_constant<unsigned, 10>{});
-    } else {
-        sort_serial(std::integral_constant<unsigned, 11>{});
+    run_workers(worker_count, run);
+    if ((pass_count & 1U) != 0) {
+        points_.swap(sort_scratch_);
+        morton_keys_.swap(morton_scratch_);
     }
 }
 

@@ -381,68 +381,39 @@ void Triangulator::Impl::recover_constraints(
             ++missing_endpoints;
         }
     };
-    for (const auto constraint : normalized) {
+    for (const auto& constraint : normalized) {
         require_site_edge(constraint.first);
         require_site_edge(constraint.second);
     }
 
-    const std::size_t endpoint_workers = std::min(
-        active_thread_count_, arena_.ranges.size());
-    if (endpoint_workers > 1) {
-        // Workers keep the shared maps read-only. An endpoint can occur in
-        // several edge ranges, so each worker publishes local candidates and
-        // the caller resolves duplicates after the scan.
-        std::vector<std::vector<std::pair<std::uint32_t, std::uint32_t>>>
-            endpoint_hits(endpoint_workers);
-        const auto scan = [&](std::size_t worker) {
-            std::vector<std::pair<std::uint32_t, std::uint32_t>>& hits =
-                endpoint_hits[worker];
-            const std::size_t first_range =
-                arena_.ranges.size() * worker / endpoint_workers;
-            const std::size_t last_range =
-                arena_.ranges.size() * (worker + 1) / endpoint_workers;
-            for (std::size_t index = first_range;
-                 index < last_range;
-                 ++index) {
-                const EdgeRange range = arena_.ranges[index];
-                for (std::uint32_t dart = range.first;
-                     dart < range.last;
-                     ++dart) {
-                    const std::uint32_t origin = arena_.origin[dart];
-                    if (origin != kDeletedEdge &&
-                        endpoint_required[origin] != 0) {
-                        hits.emplace_back(origin, dart);
-                    }
-                }
-            }
-        };
-        worker_team_->run(endpoint_workers, scan);
-        for (const auto& hits : endpoint_hits) {
-            for (const auto hit : hits) {
-                if (constraints_.site_edge[hit.first] == kDeletedEdge) {
-                    constraints_.site_edge[hit.first] = hit.second;
-                    --missing_endpoints;
+    // Workers keep the shared maps read-only. An endpoint can occur in
+    // several edge ranges, so each worker publishes local candidates and the
+    // caller keeps the first one per site.
+    const std::size_t worker_count = range_workers();
+    std::vector<std::vector<std::pair<std::uint32_t, std::uint32_t>>>
+        endpoint_hits(worker_count);
+    run_workers(worker_count, [&](std::size_t worker) {
+        std::vector<std::pair<std::uint32_t, std::uint32_t>>& hits =
+            endpoint_hits[worker];
+        const std::size_t first_range =
+            arena_.ranges.size() * worker / worker_count;
+        const std::size_t last_range =
+            arena_.ranges.size() * (worker + 1) / worker_count;
+        for (std::size_t index = first_range; index < last_range; ++index) {
+            const EdgeRange range = arena_.ranges[index];
+            for (std::uint32_t dart = range.first; dart < range.last; ++dart) {
+                const std::uint32_t origin = arena_.origin[dart];
+                if (origin != kDeletedEdge && endpoint_required[origin] != 0) {
+                    hits.emplace_back(origin, dart);
                 }
             }
         }
-    } else {
-        for (const EdgeRange range : arena_.ranges) {
-            for (std::uint32_t dart = range.first;
-                 dart < range.last;
-                 ++dart) {
-                const std::uint32_t origin = arena_.origin[dart];
-                if (origin == kDeletedEdge ||
-                    endpoint_required[origin] == 0 ||
-                    constraints_.site_edge[origin] != kDeletedEdge) {
-                    continue;
-                }
-                constraints_.site_edge[origin] = dart;
-                if (--missing_endpoints == 0) {
-                    break;
-                }
-            }
-            if (missing_endpoints == 0) {
-                break;
+    });
+    for (const auto& hits : endpoint_hits) {
+        for (const auto& hit : hits) {
+            if (constraints_.site_edge[hit.first] == kDeletedEdge) {
+                constraints_.site_edge[hit.first] = hit.second;
+                --missing_endpoints;
             }
         }
     }
@@ -452,7 +423,7 @@ void Triangulator::Impl::recover_constraints(
     }
 
     std::vector<std::uint32_t> legalization_queue;
-    for (const auto constraint : normalized) {
+    for (const auto& constraint : normalized) {
         recover_constraint(
             constraint.first,
             constraint.second,
