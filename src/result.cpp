@@ -63,12 +63,13 @@ void Triangulator::Impl::finish_full_export() {
     std::vector<std::size_t> offsets(worker_count + 1, 0);
     ThreadBarrier barrier(worker_count);
 
-    // Faces are first stored as dart triples while arena_.next, no longer
-    // needed for traversal, becomes a dense dart-to-output-edge map. Outer and
-    // clipped faces carry kVisitedBit, so their darts are never looked up.
+    // Faces are first stored as dart triples. Once discovery is complete,
+    // arena_.next becomes a dense dart-to-output-edge map. Outer and clipped
+    // faces carry kVisitedBit, so their darts are never looked up.
     //
     //   worker 0 appends / others count -> prefix sum and resize
-    //     -> others store their faces -> convert darts to indices/halfedges
+    //     -> others store their faces -> map darts -> convert to indices
+    //     and halfedges
     //
     // Contiguous range partitions keep the face order deterministic.
     const auto run = [&](std::size_t worker_index) {
@@ -95,11 +96,7 @@ void Triangulator::Impl::finish_full_export() {
             };
             const auto store = [&](std::size_t triangle, std::uint32_t a,
                                    std::uint32_t b, std::uint32_t c) {
-                const auto flat_edge = static_cast<std::uint32_t>(triangle * 3);
                 triangles_out_[triangle] = {a, b, c};
-                arena_.next[a] = flat_edge;
-                arena_.next[b] = flat_edge + 1U;
-                arena_.next[c] = flat_edge + 2U;
             };
 
             std::size_t count = 0;
@@ -134,6 +131,20 @@ void Triangulator::Impl::finish_full_export() {
                                   std::uint32_t c) {
                     store(triangle++, a, b, c);
                 });
+            }
+            if (!barrier.wait()) {
+                return;
+            }
+            // Face discovery reads arena_.next, so the map waits until every
+            // worker has finished scanning.
+            for (std::size_t i = offsets[worker_index];
+                 i < offsets[worker_index + 1];
+                 ++i) {
+                const Triangle& triangle = triangles_out_[i];
+                const auto flat_edge = static_cast<std::uint32_t>(i * 3);
+                arena_.next[triangle.i0] = flat_edge;
+                arena_.next[triangle.i1] = flat_edge + 1U;
+                arena_.next[triangle.i2] = flat_edge + 2U;
             }
             if (!barrier.wait()) {
                 return;

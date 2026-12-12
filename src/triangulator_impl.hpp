@@ -295,12 +295,10 @@ struct Triangulator::Impl {
         if ((arena_.origin[start] & kVisitedBit) != 0) {
             return false;
         }
+        // Both neighbors of a dart in its face sit next to it in the arena.
         second = lnext(start);
-        if (second < start) {
-            return false;
-        }
-        third = lnext(second);
-        return start <= third;
+        third = sym(onext(start));
+        return start < second && start < third;
     }
 
     static std::uint32_t sym(std::uint32_t edge) { return edge ^ 1U; }
