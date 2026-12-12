@@ -55,18 +55,14 @@ void Triangulator::Impl::require_point_count(std::size_t point_count) {
     }
 }
 
-detail::WorkerTeam* Triangulator::Impl::ensure_worker_team(
-    std::size_t thread_count) {
-    if (thread_count <= 1) {
-        return nullptr;
-    }
-    if (worker_team_size_ != thread_count || worker_team_ == nullptr) {
+void Triangulator::Impl::ensure_worker_team(std::size_t thread_count) {
+    if (thread_count > 1 &&
+        (worker_team_size_ != thread_count || worker_team_ == nullptr)) {
         worker_team_ = std::make_unique<detail::WorkerTeam>(thread_count);
         worker_team_size_ = thread_count;
         // Keep per-worker export buffers warm across multi-shot clients.
         export_scratch_.assign(thread_count, {});
     }
-    return worker_team_.get();
 }
 
 namespace detail {
@@ -152,40 +148,64 @@ bool int64_wide_intermediates_for_spans(
 
 }  // namespace detail
 
+std::size_t Triangulator::Impl::planned_threads(std::size_t point_count) const {
+    if (point_count < kParallelMinPoints) {
+        return 1;
+    }
+    const std::size_t threads =
+        thread_count_ != 0
+            ? thread_count_
+            : std::max<std::size_t>(1, std::thread::hardware_concurrency());
+    return std::min(threads, kMaxParallelThreads);
+}
+
 void Triangulator::Impl::load_int_points(const std::vector<Point>& points) {
     points_.resize(points.size());
-    if (points.empty()) {
-        update_bounds();
-        return;
-    }
-    min_x_ = max_x_ = points[0].x;
-    min_y_ = max_y_ = points[0].y;
-    points_[0] = {min_x_, min_y_, 0, 0};
-    for (std::size_t i = 1; i < points.size(); ++i) {
-        const std::int32_t x = points[i].x;
-        const std::int32_t y = points[i].y;
-        min_x_ = std::min(min_x_, x);
-        max_x_ = std::max(max_x_, x);
-        min_y_ = std::min(min_y_, y);
-        max_y_ = std::max(max_y_, y);
-        points_[i] = {
-            x,
-            y,
-            static_cast<std::uint32_t>(i),
-            0,
-        };
-    }
+    for_slices(points_.size(), [&](std::size_t first, std::size_t last) {
+        for (std::size_t i = first; i < last; ++i) {
+            points_[i] = {
+                points[i].x, points[i].y, static_cast<std::uint32_t>(i), 0};
+        }
+    });
+    update_bounds();
 }
 
 void Triangulator::Impl::update_bounds() {
-    min_x_ = max_x_ = points_.empty() ? 0 : points_[0].x;
-    min_y_ = max_y_ = points_.empty() ? 0 : points_[0].y;
-    for (const Site& point : points_) {
-        min_x_ = std::min(min_x_, point.x);
-        max_x_ = std::max(max_x_, point.x);
-        min_y_ = std::min(min_y_, point.y);
-        max_y_ = std::max(max_y_, point.y);
+    struct Bounds {
+        std::int32_t min_x, max_x, min_y, max_y;
+    };
+    const Bounds empty{
+        std::numeric_limits<std::int32_t>::max(),
+        std::numeric_limits<std::int32_t>::min(),
+        std::numeric_limits<std::int32_t>::max(),
+        std::numeric_limits<std::int32_t>::min(),
+    };
+    std::vector<Bounds> partial(planned_threads(points_.size()), empty);
+    for_slices(points_.size(), [&](std::size_t first, std::size_t last,
+                                   std::size_t worker) {
+        Bounds bounds = empty;
+        for (std::size_t i = first; i < last; ++i) {
+            bounds.min_x = std::min(bounds.min_x, points_[i].x);
+            bounds.max_x = std::max(bounds.max_x, points_[i].x);
+            bounds.min_y = std::min(bounds.min_y, points_[i].y);
+            bounds.max_y = std::max(bounds.max_y, points_[i].y);
+        }
+        partial[worker] = bounds;
+    });
+    Bounds total = empty;
+    for (const Bounds& bounds : partial) {
+        total.min_x = std::min(total.min_x, bounds.min_x);
+        total.max_x = std::max(total.max_x, bounds.max_x);
+        total.min_y = std::min(total.min_y, bounds.min_y);
+        total.max_y = std::max(total.max_y, bounds.max_y);
     }
+    if (points_.empty()) {
+        total = {0, 0, 0, 0};
+    }
+    min_x_ = total.min_x;
+    max_x_ = total.max_x;
+    min_y_ = total.min_y;
+    max_y_ = total.max_y;
 }
 
 PredicateWidth Triangulator::Impl::loaded_predicate_width() const {
@@ -375,33 +395,28 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
     } else {
         wide_lifts_.clear();
     }
-    std::uint32_t maximum_morton_key = 0;
-    for (std::size_t i = 0; i < points_.size(); ++i) {
-        Site& point = points_[i];
-        const std::uint32_t x = static_cast<std::uint32_t>(
-            static_cast<std::int64_t>(point.x) - min_x_);
-        const std::uint32_t y = static_cast<std::uint32_t>(
-            static_cast<std::int64_t>(point.y) - min_y_);
-        if (!wide_predicates) {
-            point.lift = x * x + y * y;
+    std::vector<std::uint32_t> maximum_keys(planned_threads(point_count), 0);
+    for_slices(point_count, [&](std::size_t first, std::size_t last,
+                                std::size_t worker) {
+        std::uint32_t maximum_key = 0;
+        for (std::size_t i = first; i < last; ++i) {
+            Site& point = points_[i];
+            const std::uint32_t x = static_cast<std::uint32_t>(
+                static_cast<std::int64_t>(point.x) - min_x_);
+            const std::uint32_t y = static_cast<std::uint32_t>(
+                static_cast<std::int64_t>(point.y) - min_y_);
+            if (!wide_predicates) {
+                point.lift = x * x + y * y;
+            }
+            morton_keys_[i] =
+                morton_code(x >> morton_shift, y >> morton_shift);
+            maximum_key = std::max(maximum_key, morton_keys_[i]);
         }
-        morton_keys_[i] = morton_code(x >> morton_shift, y >> morton_shift);
-        maximum_morton_key = std::max(maximum_morton_key, morton_keys_[i]);
-    }
-    std::size_t effective_threads = thread_count_;
-    if (effective_threads == 0) {
-        effective_threads =
-            std::max<std::size_t>(1, std::thread::hardware_concurrency());
-    }
-    effective_threads =
-        std::min(effective_threads, kMaxParallelThreads);
-    if (point_count < kParallelMinPoints) {
-        effective_threads = 1;
-    }
-    detail::WorkerTeam* workers =
-        effective_threads > 1
-            ? ensure_worker_team(effective_threads)
-            : nullptr;
+        maximum_keys[worker] = maximum_key;
+    });
+    const std::uint32_t maximum_morton_key =
+        *std::max_element(maximum_keys.begin(), maximum_keys.end());
+    std::size_t effective_threads = planned_threads(point_count);
     sort_points_morton(effective_threads, maximum_morton_key);
     // Equal coordinates share a Morton key. Keep the unique-input scan
     // write-free; SiteLessXY puts the lowest original index first, and only
@@ -523,9 +538,9 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
         try {
             hull = wide_predicates
                        ? build_parallel<true>(
-                             effective_threads, *workers)
+                             effective_threads, *worker_team_)
                        : build_parallel<false>(
-                             effective_threads, *workers);
+                             effective_threads, *worker_team_);
         } catch (const detail::ParallelEdgeArenaExhausted&) {
             // The parallel arena deliberately cannot grow while workers hold
             // indices into it. Discard the partial topology and rebuild using

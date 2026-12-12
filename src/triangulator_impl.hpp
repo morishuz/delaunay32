@@ -7,6 +7,8 @@
 #include "internal.hpp"
 #include "polygon.hpp"
 
+#include <type_traits>
+
 namespace delaunay32 {
 
 // The public facade owns this state once per instance. Kernel methods operate
@@ -123,7 +125,7 @@ struct Triangulator::Impl {
 
     static void require_point_count(std::size_t point_count);
     void require_ready_problem() const;
-    detail::WorkerTeam* ensure_worker_team(std::size_t thread_count);
+    void ensure_worker_team(std::size_t thread_count);
     // Runs operation(0..count-1); a single worker runs on the calling thread.
     template <typename Operation>
     void run_workers(std::size_t count, const Operation& operation) {
@@ -132,6 +134,26 @@ struct Triangulator::Impl {
         } else {
             worker_team_->run(count, operation);
         }
+    }
+    // Threads for a run over point_count points: one below the parallel
+    // threshold, otherwise the configured or hardware count.
+    std::size_t planned_threads(std::size_t point_count) const;
+    // Calls slice(first, last[, worker]) on contiguous slices of [0, count)
+    // using planned_threads(count) workers.
+    template <typename Slice>
+    void for_slices(std::size_t count, const Slice& slice) {
+        const std::size_t workers = planned_threads(count);
+        ensure_worker_team(workers);
+        run_workers(workers, [&](std::size_t worker) {
+            const std::size_t first = count * worker / workers;
+            const std::size_t last = count * (worker + 1) / workers;
+            if constexpr (std::is_invocable_v<
+                              Slice, std::size_t, std::size_t, std::size_t>) {
+                slice(first, last, worker);
+            } else {
+                slice(first, last);
+            }
+        });
     }
     // Workers for a pass over the edge ranges.
     std::size_t range_workers() const {
