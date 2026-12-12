@@ -5,6 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace delaunay32 {
@@ -31,10 +34,54 @@ struct Constraint {
 };
 
 // Rings contain indices into the configured point array. Their closing edge
-// is implicit; a repeated first index at the end is optional.
+// is implicit; a repeated first index at the end is optional, and a point
+// listed several times in a row counts once. Rings of one domain may touch at
+// single points without disconnecting its interior. Separate domains may touch
+// anywhere, including shared walls. Interiors must not overlap.
 struct PolygonDomain {
     std::vector<std::uint32_t> outer_ring;
     std::vector<std::vector<std::uint32_t>> holes;
+};
+
+enum class PolygonErrorKind {
+    IndexOutOfRange,       // A ring index is outside the point array.
+    TooFewVertices,        // A ring has fewer than three distinct vertices.
+    RepeatedVertex,        // A ring returns to a coordinate it left.
+    OverlappingEdges,      // Consecutive ring edges double back.
+    SelfIntersection,      // A ring crosses or touches itself.
+    RingsIntersect,        // Rings cross, share a segment, or touch wrongly.
+    DisconnectedInterior,  // Ring contacts cut the interior into parts.
+    HoleOutsideOuterRing,
+    NestedHoles,
+    PolygonsOverlap,       // Interiors overlap an earlier polygon.
+    CoordinateRange,       // The polygon spans more than the supported range.
+};
+
+// A vertex, or the edge starting there, as listed in set_polygons() input.
+struct PolygonVertex {
+    std::uint32_t polygon = 0;
+    std::uint32_t ring = 0;    // 0 is the outer ring; holes[h] is ring h + 1.
+    std::uint32_t vertex = 0;  // Position within the ring, not a point index.
+};
+
+// The first defect found in one invalid polygon.
+struct PolygonError {
+    PolygonErrorKind kind = PolygonErrorKind::IndexOutOfRange;
+    PolygonVertex at;
+    // The other side of the conflict; equals `at` when there is none.
+    PolygonVertex other;
+    // Where the defect is: exact at a listed vertex, rounded to the nearest
+    // integer where two edges cross. Empty if no valid point is involved.
+    std::optional<Point> location;
+};
+
+std::string to_string(const PolygonError& error);
+
+// Thrown in strict mode; what() describes the first error.
+class PolygonValidationError : public std::invalid_argument {
+public:
+    explicit PolygonValidationError(std::vector<PolygonError> polygon_errors);
+    std::vector<PolygonError> errors;
 };
 
 enum class PredicateWidth {
@@ -53,6 +100,9 @@ struct TriangulationOptions {
     // and still falls back to serial for small inputs.
     std::size_t thread_count = 1;
     ResultDetail result_detail = ResultDetail::Triangles;
+    // By default invalid polygons are skipped and reported in the result.
+    // Strict mode throws PolygonValidationError instead.
+    bool strict_polygons = false;
 };
 
 struct TriangulationReport {
@@ -81,6 +131,11 @@ struct TriangulationResult {
     std::vector<std::uint32_t> representatives;
 
     TriangulationReport report;
+
+    // One entry per skipped polygon, in input order. Points that only skipped
+    // polygons list are left out of the mesh and hull. If every polygon is
+    // skipped the result has no triangles.
+    std::vector<PolygonError> polygon_errors;
 };
 
 // Integer divide-and-conquer triangulator using a compact two-dart primal
@@ -120,6 +175,7 @@ public:
     // Starts a new problem and clears its previous geometry and run state.
     void set_points(const std::vector<Point>& points);
     void set_constraints(std::vector<Constraint> constraints);
+    // Polygons are validated by triangulate(), which reports invalid ones.
     void set_polygons(std::vector<PolygonDomain> polygons);
 
     // Coincident sites are collapsed deterministically. Triangles reference

@@ -5,6 +5,36 @@ Notable changes to Delaunay32 are documented here. The project follows
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-12
+
+### Migration
+
+- Invalid polygons no longer make `triangulate()` throw. They are skipped and
+  listed in `TriangulationResult::polygon_errors`; set
+  `TriangulationOptions::strict_polygons` to keep throwing.
+- `set_polygons()` no longer checks ring indices or sizes, and `set_points()`
+  no longer requires three points; `triangulate()` checks both.
+- Rebuild all consumers: `TriangulationOptions` and `TriangulationResult` have
+  new members. Versioned CMake consumers should request 0.8.
+
+### Added
+
+- Report each invalid polygon as a `PolygonError` naming the broken rule, the
+  ring and vertex involved, and a coordinate. `to_string()` formats one.
+- Add strict mode, which throws `PolygonValidationError` with every error. It
+  derives from `std::invalid_argument`, so existing handlers still work.
+- Accept separate polygons that share corners or walls, or lie in each other's
+  holes. Only overlapping interiors are rejected.
+- Accept rings of one polygon that touch at a shared vertex or where a vertex
+  meets another ring's edge.
+- Accept rings that list a point several times in a row.
+
+### Changed
+
+- Leave points listed only by skipped polygons out of the mesh and hull.
+- Validate many polygons, and polygons with many holes, much faster by
+  comparing only those whose bounding boxes overlap.
+
 ## 0.7.0 - 2026-09-14
 
 ### Migration

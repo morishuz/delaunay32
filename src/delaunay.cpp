@@ -75,9 +75,6 @@ bool predicates_fit_limit(
 }  // namespace
 
 void Triangulator::Impl::require_point_count(std::size_t point_count) {
-    if (point_count < 3) {
-        throw std::invalid_argument("need at least 3 points");
-    }
     if (point_count > kIndexMask) {
         throw std::invalid_argument("point count exceeds internal index range");
     }
@@ -173,6 +170,10 @@ bool Triangulator::int64_wide_intermediates_for_spans(
 
 void Triangulator::Impl::load_int_points(const std::vector<Point>& points) {
     points_.resize(points.size());
+    if (points.empty()) {
+        update_bounds();
+        return;
+    }
     min_x_ = max_x_ = points[0].x;
     min_y_ = max_y_ = points[0].y;
     points_[0] = {min_x_, min_y_, 0, 0};
@@ -192,6 +193,23 @@ void Triangulator::Impl::load_int_points(const std::vector<Point>& points) {
     }
 }
 
+void Triangulator::Impl::update_bounds() {
+    min_x_ = max_x_ = points_.empty() ? 0 : points_[0].x;
+    min_y_ = max_y_ = points_.empty() ? 0 : points_[0].y;
+    for (const Site& point : points_) {
+        min_x_ = std::min(min_x_, point.x);
+        max_x_ = std::max(max_x_, point.x);
+        min_y_ = std::min(min_y_, point.y);
+        max_y_ = std::max(max_y_, point.y);
+    }
+}
+
+PredicateWidth Triangulator::Impl::loaded_predicate_width() const {
+    return predicate_width_for_spans(
+        static_cast<std::uint64_t>(std::int64_t{max_x_} - min_x_),
+        static_cast<std::uint64_t>(std::int64_t{max_y_} - min_y_));
+}
+
 void Triangulator::Impl::set_options(TriangulationOptions options) {
     if (options.result_detail != ResultDetail::Triangles &&
         options.result_detail != ResultDetail::Full) {
@@ -199,6 +217,7 @@ void Triangulator::Impl::set_options(TriangulationOptions options) {
     }
     thread_count_ = options.thread_count;
     result_detail_ = options.result_detail;
+    strict_polygons_ = options.strict_polygons;
 }
 
 void Triangulator::Impl::set_points(const std::vector<Point>& points) {
@@ -240,24 +259,6 @@ void Triangulator::Impl::set_constraints(
 void Triangulator::Impl::set_polygons(
     std::vector<PolygonDomain> polygons) {
     require_ready_problem();
-    const auto validate_ring = [&](const std::vector<std::uint32_t>& ring) {
-        if (ring.size() < 3) {
-            throw std::invalid_argument(
-                "polygon rings need at least three indices");
-        }
-        for (const std::uint32_t index : ring) {
-            if (index >= input_point_count_) {
-                throw std::invalid_argument(
-                    "polygon ring index is outside the point array");
-            }
-        }
-    };
-    for (const PolygonDomain& polygon : polygons) {
-        validate_ring(polygon.outer_ring);
-        for (const std::vector<std::uint32_t>& hole : polygon.holes) {
-            validate_ring(hole);
-        }
-    }
     constraints_.polygons = std::move(polygons);
 }
 
@@ -271,12 +272,43 @@ TriangulationResult Triangulator::Impl::triangulate() {
         result_detail_ == ResultDetail::Full ||
         !constraints_.segments.empty() || !constraints_.polygons.empty();
     std::vector<std::uint32_t> representatives;
-    const PredicateWidth predicate_width = build_loaded_topology(
+    std::vector<PolygonError> polygon_errors;
+    if (constraints_.polygons.empty()) {
+        if (points_.size() < 3) {
+            throw std::invalid_argument("need at least 3 points");
+        }
+    } else if (loaded_predicate_width() == PredicateWidth::Unsupported) {
+        polygon_errors = find_out_of_range_polygons();
+        drop_skipped_points(polygon_errors, false);
+    }
+    PredicateWidth predicate_width = build_loaded_topology(
         need_representatives ? &representatives : nullptr);
+    const std::size_t unique_points = points_.size();
+    const bool degenerate = unique_points < 3;
 
     if (!constraints_.segments.empty() || !constraints_.polygons.empty()) {
         build_constraint_indices(representatives, input_point_count_);
-        const auto domains = prepare_polygon_domains();
+        auto domains = prepare_polygon_domains(polygon_errors);
+        // Points that only skipped polygons list must not end up inside the
+        // remaining ones. If none remain there is no mesh to protect.
+        if (!polygon_errors.empty() && !domains.empty()) {
+            // Rebuilding renumbers sites, so rings hold input indices meanwhile.
+            const auto remap = [&](const auto& site_of) {
+                for (auto& rings : domains) {
+                    for (auto& ring : rings) {
+                        for (std::uint32_t& site : ring) site = site_of(site);
+                    }
+                }
+            };
+            remap([&](std::uint32_t site) { return points_[site].original; });
+            if (drop_skipped_points(polygon_errors, true)) {
+                predicate_width = build_loaded_topology();
+                build_constraint_indices(representatives, input_point_count_);
+            }
+            remap([&](std::uint32_t index) {
+                return constraints_.original_to_site[index];
+            });
+        }
         std::vector<Constraint> combined = constraints_.segments;
         std::size_t boundary_count = 0;
         for (const auto& domain : domains) {
@@ -295,38 +327,41 @@ TriangulationResult Triangulator::Impl::triangulate() {
                 }
             }
         }
-        recover_constraints(combined);
-        if (!domains.empty()) {
+        if (!degenerate) recover_constraints(combined);
+        // With every polygon skipped this excludes all faces.
+        if (!degenerate && !constraints_.polygons.empty()) {
             mark_polygon_excluded_faces(domains);
         }
     }
 
     if (result_detail_ == ResultDetail::Full) {
-        finish_full_export();
+        if (!degenerate) finish_full_export();
     } else {
-        finish_triangle_export();
+        if (!degenerate) finish_triangle_export();
         representatives.clear();
         halfedges_out_.clear();
         hull_out_.clear();
     }
-    return make_result(predicate_width, std::move(representatives));
+    TriangulationResult result =
+        make_result(predicate_width, std::move(representatives));
+    result.report.unique_points = unique_points;
+    result.report.collapsed_points = input_point_count_ - unique_points;
+    result.polygon_errors = std::move(polygon_errors);
+    return result;
 }
 
 PredicateWidth Triangulator::Impl::build_loaded_topology(
     std::vector<std::uint32_t>* representatives) {
     std::size_t point_count = points_.size();
     if (representatives != nullptr) {
-        representatives->resize(point_count);
-        for (std::size_t i = 0; i < point_count; ++i) {
+        representatives->resize(input_point_count_);
+        for (std::size_t i = 0; i < input_point_count_; ++i) {
             (*representatives)[i] = static_cast<std::uint32_t>(i);
         }
     }
     const std::int64_t x_span = static_cast<std::int64_t>(max_x_) - min_x_;
     const std::int64_t y_span = static_cast<std::int64_t>(max_y_) - min_y_;
-    const PredicateWidth predicate_width =
-        predicate_width_for_spans(
-            static_cast<std::uint64_t>(x_span),
-            static_cast<std::uint64_t>(y_span));
+    const PredicateWidth predicate_width = loaded_predicate_width();
     if (predicate_width == PredicateWidth::Unsupported) {
         throw std::invalid_argument(
             "coordinate spans exceed exact predicate range");
@@ -461,7 +496,14 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
         }
     }
     if (unique_count < 3) {
-        throw std::invalid_argument("need at least 3 unique points");
+        if (constraints_.polygons.empty()) {
+            throw std::invalid_argument("need at least 3 unique points");
+        }
+        // Every polygon is invalid: report them instead of building a mesh.
+        arena_.count = 0;
+        arena_.ranges.clear();
+        active_thread_count_ = 1;
+        return predicate_width;
     }
     point_count = unique_count;
     if (point_count < kParallelMinPoints) {

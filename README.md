@@ -38,7 +38,7 @@ normalized to eight-thread Delaunay32. Lower is better:
 - Exact predicates for every accepted integer input
 - Serial or shared-memory parallel execution
 - Deterministic coincident-point handling
-- Standalone constraints and disjoint polygon domains with holes
+- Standalone constraints and non-overlapping polygon domains with holes
 - One batched topology for constraints and all polygon boundaries
 - Triangle-only or full topology results with an operation report
 - Explicit, configurable float-to-integer quantization

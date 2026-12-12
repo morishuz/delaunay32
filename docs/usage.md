@@ -99,7 +99,8 @@ const auto result = triangulator.triangulate();
 ```
 
 Calling a geometry setter or `triangulate()` without a ready point set throws
-`std::logic_error`. Invalid input values throw `std::invalid_argument`.
+`std::logic_error`. Invalid input values throw `std::invalid_argument`, except
+that [invalid polygons](#invalid-polygons) are reported by `triangulate()`.
 
 Because polygon and constraint indices refer to the configured point vector,
 they must be submitted again after every `set_points()` call. This prevents
@@ -169,7 +170,7 @@ The closing edge of each ring is implicit, and either winding direction is
 accepted. A result contains triangles inside its outer ring and outside every
 hole. Other configured points can remain unused.
 
-Multiple domains are processed as one disjoint union:
+Multiple domains are processed as one union:
 
 ```cpp
 triangulator.set_points(points);
@@ -181,9 +182,42 @@ The unconstrained topology is built once, every boundary is recovered
 together, and the union is legalized, clipped, and exported once. Returned
 triangles do not carry domain labels.
 
-Each ring must be simple. Holes must be strictly inside their outer ring and
-cannot overlap, touch, or nest. Outer domains must also be disjoint: touching,
-overlapping, and nested outer domains are rejected.
+Each ring must be simple; a point listed several times in a row counts once.
+Holes must lie inside their outer ring without overlapping or nesting. Rings
+of one domain may touch at single points, at a shared vertex or where a vertex
+meets another ring's edge, but must not cross, share a segment, or cut the
+interior into separate parts.
+
+Separate domains may touch anywhere, sharing corners or walls or sitting in
+each other's holes, as long as their interiors do not overlap. Any gap they
+enclose stays empty, and triangles across a shared wall are neighbors in
+`halfedges`. Input coordinates are never moved or repaired.
+
+### Invalid polygons
+
+A polygon that breaks these rules is skipped and the others are still
+triangulated. `result.polygon_errors` gets one entry per skipped polygon,
+describing its first defect:
+
+```cpp
+for (const delaunay32::PolygonError& error : result.polygon_errors) {
+    std::cerr << delaunay32::to_string(error) << '\n';
+}
+// polygon 1, ring 0, vertex 0: ring crosses or touches itself at (50, 50),
+// conflicts with polygon 1, ring 0, vertex 2
+```
+
+`error.kind` names the broken rule. `error.at` and `error.other` are the two
+sides of the conflict, each as a polygon, a ring (0 is the outer ring,
+`holes[h]` is `h + 1`), and a vertex position in that ring; `other` equals `at`
+when there is only one side. `error.location` is the coordinate, if any.
+
+When two polygons overlap, the later one is skipped. A polygon is also skipped
+if it alone spans more than the supported coordinate range. Points listed only
+by skipped polygons are left out of the mesh and the hull.
+
+Set `options.strict_polygons` to throw `delaunay32::PolygonValidationError`
+instead; its `errors` member lists every invalid polygon.
 
 ![Constrained Delaunay triangulation of a polygon with three holes](../images/delaunay32_polygon.svg)
 
@@ -223,13 +257,15 @@ const delaunay32::TriangulationResult result =
 | `report.input_points` | Number of configured point entries |
 | `report.unique_points` | Number of distinct integer coordinates |
 | `report.collapsed_points` | Number of coincident entries collapsed |
+| `polygon_errors` | One entry per skipped invalid polygon |
 
 For triangle `t`, flattened edges `3*t`, `3*t+1`, and `3*t+2`
 correspond to `i0->i1`, `i1->i2`, and `i2->i0`.
 
 For polygon output, `hull` remains the hull of the complete unique input set,
-including points outside the retained domains. Clipping affects triangles and
-halfedge boundaries, not this input-set report.
+including points outside the retained domains, except points listed only by
+[skipped polygons](#invalid-polygons). Clipping affects triangles and halfedge
+boundaries, not this input-set report.
 
 ## Explicit floating-point quantization
 
@@ -310,13 +346,14 @@ worker team.
 
 ## Input behavior
 
-At least three point entries and three unique integer coordinates are required.
+At least three unique integer coordinates are required. With polygons set,
+fewer are not an error: every polygon is reported and no triangles are returned.
 Three or more collinear coordinates are valid and return no triangles.
 Cocircular inputs can have more than one valid Delaunay edge set.
 
-Invalid coordinates, options, constraints, rings, counts, or certified spans
-throw `std::invalid_argument`. Allocation failures can propagate as standard
-library exceptions. After any failed run, call `set_points()` before retrying.
+Invalid coordinates, options, constraints, counts, or certified spans throw
+`std::invalid_argument`; [invalid polygons](#invalid-polygons) are reported
+instead. Allocation failures can propagate as standard library exceptions. After any failed run, call `set_points()` before retrying.
 
 ## Optional extras
 

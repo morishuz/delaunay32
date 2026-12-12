@@ -123,11 +123,14 @@ struct Triangulator::Impl {
     bool int64_wide_intermediates_ = false;
     bool problem_ready_ = false;
     ResultDetail result_detail_ = ResultDetail::Triangles;
+    bool strict_polygons_ = false;
 
     static void require_point_count(std::size_t point_count);
     void require_ready_problem() const;
     detail::WorkerTeam* ensure_worker_team(std::size_t thread_count);
     void load_int_points(const std::vector<Point>& points);
+    void update_bounds();
+    PredicateWidth loaded_predicate_width() const;
     PredicateWidth build_loaded_topology(
         std::vector<std::uint32_t>* representatives = nullptr);
     TriangulationResult make_result(
@@ -241,11 +244,25 @@ struct Triangulator::Impl {
         std::uint32_t b) const;
     void legalize_unconstrained_edges(
         std::vector<std::uint32_t>& legalization_queue);
-    std::vector<std::vector<std::uint32_t>> prepare_polygon_rings(
-        const std::vector<std::uint32_t>& outer_ring,
-        const std::vector<std::vector<std::uint32_t>>& holes) const;
+    // A boundary edge between two sites, or a single vertex when a == b.
+    struct BoundaryEdge {
+        std::uint32_t polygon;
+        std::uint32_t ring;
+        std::uint32_t a;
+        std::uint32_t b;
+    };
+    PolygonError polygon_error(
+        PolygonErrorKind kind,
+        const BoundaryEdge& at,
+        const BoundaryEdge& other) const;
+    std::optional<PolygonError> prepare_polygon_rings(
+        std::uint32_t polygon,
+        std::vector<std::vector<std::uint32_t>>& rings) const;
     std::vector<std::vector<std::vector<std::uint32_t>>>
-    prepare_polygon_domains() const;
+    prepare_polygon_domains(std::vector<PolygonError>& errors) const;
+    std::vector<PolygonError> find_out_of_range_polygons() const;
+    bool drop_skipped_points(
+        const std::vector<PolygonError>& errors, bool topology_built);
     std::uint32_t first_boundary_edge(
         std::uint32_t origin,
         std::uint32_t destination) const;

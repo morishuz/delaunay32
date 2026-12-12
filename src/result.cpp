@@ -46,7 +46,16 @@ void Triangulator::Impl::prepare_full_export() {
 }
 
 void Triangulator::Impl::export_hull() {
-    if (triangles_out_.empty()) {
+    std::uint32_t outer = outer_seed_;
+    do {
+        const std::uint32_t point = org(outer) & kIndexMask;
+        hull_out_.push_back(points_[point].original);
+        outer = lnext(outer);
+    } while (outer != outer_seed_);
+
+    // The outer face visits both sides of every edge of a collinear input,
+    // and each hull vertex of any other input once.
+    if (hull_out_.size() > points_.size()) {
         const auto endpoints = std::minmax_element(
             points_.begin(), points_.end(), SiteLessXY{});
         hull_out_ = {
@@ -55,13 +64,6 @@ void Triangulator::Impl::export_hull() {
         };
         return;
     }
-
-    std::uint32_t outer = outer_seed_;
-    do {
-        const std::uint32_t point = org(outer) & kIndexMask;
-        hull_out_.push_back(points_[point].original);
-        outer = lnext(outer);
-    } while (outer != outer_seed_);
 
     // lnext traverses the outer face clockwise. Public hull indices are
     // counterclockwise and start at the lowest original input index.

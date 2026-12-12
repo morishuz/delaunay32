@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <numeric>
 #include <iostream>
 #include <limits>
 #include <random>
@@ -39,6 +40,12 @@ void configure(
     TriangulationOptions options;
     options.thread_count = thread_count;
     options.result_detail = detail;
+    triangulator.set_options(options);
+}
+
+void configure_strict(Triangulator& triangulator) {
+    TriangulationOptions options;
+    options.strict_polygons = true;
     triangulator.set_options(options);
 }
 
@@ -1946,6 +1953,272 @@ void test_parallel_polygon() {
     }
 }
 
+// Contact meshes may have several boundary fans at one vertex. Check their
+// embedding and adjacency directly rather than imposing a single hull loop.
+void require_contact_mesh(
+    const std::vector<Point>& points, const TriangulationResult& result,
+    PolygonDomain domain, const std::string& label, bool check_crossings = true) {
+    const auto remap = [&](auto& ring) {
+        for (auto& vertex : ring) vertex = result.representatives[vertex];
+    };
+    remap(domain.outer_ring);
+    for (auto& hole : domain.holes) remap(hole);
+    require_valid_polygon_mesh(points, result.triangles,
+                              domain.outer_ring, domain.holes, label);
+    require_exported_adjacency(result, label);
+    for (std::size_t edge = 0; edge < result.halfedges.size(); ++edge) {
+        const auto& triangle = result.triangles[edge / 3];
+        const auto a = triangle_vertex(triangle, edge % 3);
+        const auto b = triangle_vertex(triangle, (edge + 1) % 3);
+        const auto c = triangle_vertex(triangle, (edge + 2) % 3);
+        const auto neighbor = result.halfedges[edge];
+        if (neighbor >= 0) {
+            const auto other = static_cast<std::size_t>(neighbor);
+            const auto& adjacent = result.triangles[other / 3];
+            require(triangle_vertex(adjacent, other % 3) == b &&
+                        triangle_vertex(adjacent, (other + 1) % 3) == a,
+                    label + ": adjacent triangles overlap across their edge");
+            require(!benchmark_support::inside_circumcircle(
+                        points[a], points[b], points[c],
+                        points[triangle_vertex(adjacent, (other + 2) % 3)]),
+                    label + ": interior edge is not locally Delaunay");
+        }
+        if (!check_crossings) continue;
+        for (const auto& other : result.triangles) {
+            for (std::size_t e = 0; e < 3; ++e) {
+                require(!segments_properly_intersect(
+                            points[a], points[b], points[triangle_vertex(other, e)],
+                            points[triangle_vertex(other, (e + 1) % 3)]),
+                        label + ": output edges cross");
+            }
+        }
+    }
+}
+
+void test_polygon_vertex_contacts() {
+    using Coordinates = std::vector<Point>;
+    const Coordinates square = {{0,0},{100,0},{100,100},{0,100}};
+    const std::vector<std::vector<Coordinates>> cases = {
+        {square, {{0,0},{20,10},{10,20}}},
+        {square, {{20,20},{50,20},{50,50},{20,50}},
+                 {{50,50},{80,50},{80,80},{50,80}}},
+        {square, {{0,0},{20,10},{10,20}}, {{20,10},{40,10},{30,30}}},
+        {square, {{50,50},{30,40},{30,20}}, {{50,50},{70,30},{70,40}},
+                 {{50,50},{60,70},{40,70}}},
+        {square, {{0,0},{10,40},{5,40}}, {{0,0},{40,5},{40,10}}},
+        {{{0,0},{100,0},{100,40},{40,40},{40,100},{0,100}},
+                 {{40,40},{20,60},{20,20}}},
+        {{{0,0},{100,0},{100,100},{0,100},{0,50}},
+                 {{0,50},{20,40},{20,60}}},
+    };
+    Triangulator triangulator;
+    configure(triangulator, 1, ResultDetail::Full);
+    for (const auto& rings : cases) {
+        for (unsigned variant = 0; variant < 12; ++variant) {
+            std::vector<Point> points;
+            PolygonDomain domain;
+            for (std::size_t r = 0; r < rings.size(); ++r) {
+                std::vector<std::uint32_t> indices;
+                // Exercise both indexed/queried ring choices and duplicate
+                // representatives at contacts without changing the geometry.
+                const int steps = (variant % 3 == 1 && r == 0) ||
+                                  (variant % 3 == 2 && r != 0) ? 16 : 1;
+                for (std::size_t i = 0; i < rings[r].size(); ++i) {
+                    const auto a = rings[r][i], b = rings[r][(i+1)%rings[r].size()];
+                    for (int j = 0; j < steps; ++j) {
+                        indices.push_back(static_cast<std::uint32_t>(points.size()));
+                        points.push_back({16*a.x + (b.x-a.x)*16*j/steps,
+                                          16*a.y + (b.y-a.y)*16*j/steps});
+                    }
+                }
+                std::rotate(indices.begin(), indices.begin() + variant % indices.size(), indices.end());
+                if (variant & 1U) std::reverse(indices.begin(), indices.end());
+                if (variant & 2U) indices.push_back(indices.front());
+                if (r == 0) domain.outer_ring = indices;
+                else domain.holes.push_back(indices);
+            }
+            // Wide predicates, extreme offsets, reflections, hole ordering.
+            const std::int64_t scale = variant >= 6 ? 10000 : 1;
+            const std::int64_t offset = variant & 4U ? -2000000000LL : 2000000000LL;
+            for (auto& p : points) {
+                p.x = static_cast<std::int32_t>(offset + scale*p.x);
+                p.y = static_cast<std::int32_t>(offset + scale*((variant & 2U) ? -p.y : p.y));
+            }
+            if (variant & 1U) std::reverse(domain.holes.begin(), domain.holes.end());
+            triangulator.set_points(points);
+            triangulator.set_polygons({domain});
+            const auto result = triangulator.triangulate();
+            require_contact_mesh(points, result, domain, "shared-vertex polygon");
+        }
+    }
+}
+
+void test_parallel_polygon_vertex_contact() {
+    std::vector<Point> points;
+    for (int y = 0; y <= 224; ++y)
+        for (int x = 0; x <= 224; ++x) points.push_back({x,y});
+    const auto at = [](int x, int y) { return static_cast<std::uint32_t>(y*225+x); };
+    const PolygonDomain domain{
+        {at(16,16),at(208,16),at(208,208),at(16,208)},
+        {{at(16,16),at(80,32),at(32,80)},
+         {at(80,32),at(120,32),at(100,60)}}};
+    Triangulator triangulator;
+    configure(triangulator, 1, ResultDetail::Full);
+    triangulator.set_points(points);
+    triangulator.set_polygons({domain});
+    const auto serial = triangulator.triangulate();
+    require_contact_mesh(points, serial, domain, "large serial vertex contacts", false);
+    configure(triangulator, 4, ResultDetail::Full);
+    triangulator.set_points(points);
+    triangulator.set_polygons({domain});
+    const auto parallel = triangulator.triangulate();
+    require(parallel.report.actual_thread_count == 4, "contact test did not use parallel topology");
+    require_contact_mesh(points, parallel, domain, "large parallel vertex contacts", false);
+    require(benchmark_support::meshes_equal(serial.triangles, parallel.triangles),
+            "parallel shared-vertex mesh differs");
+    // Reuse after polygon clipping must also restore the ordinary point path.
+    const auto restored = triangulate_points(triangulator, points);
+    require_valid_mesh(points, restored, "point reuse after vertex contacts");
+}
+
+void test_invalid_polygon_contacts() {
+    using Coordinates = std::vector<Point>;
+    const Coordinates outer = {{-100,-100},{200,-100},{200,200},{-100,200}};
+    const std::vector<std::vector<Coordinates>> invalid = {
+        // Crossing at shared vertices, without a proper segment crossing.
+        {outer, {{0,0},{100,0},{100,100},{0,100}},
+                {{0,0},{100,100},{0,120},{-20,50}}},
+        // Nested interiors meeting at a corner.
+        {outer, {{0,0},{100,0},{100,100},{0,100}}, {{0,0},{40,10},{10,40}}},
+        // Hole outside its outer ring, touching at one vertex.
+        {{{0,0},{100,0},{100,100},{0,100}}, {{0,0},{-20,10},{-10,20}}},
+        // Two vertex contacts disconnect the polygon interior.
+        {{{0,0},{100,0},{100,100},{0,100}}, {{0,0},{100,100},{20,80}}},
+        // A ring of holes encloses a disconnected island.
+        {outer, {{0,0},{40,0},{40,40},{0,40}},
+                {{40,40},{80,40},{80,80},{40,80}},
+                {{0,80},{40,80},{40,120},{0,120}},
+                {{-40,40},{0,40},{0,80},{-40,80}}},
+        // Positive-length overlap remains invalid.
+        {{{0,0},{100,0},{100,100},{0,100}}, {{0,0},{40,0},{20,20}}},
+    };
+    for (std::size_t example = 0; example < invalid.size(); ++example)
+    for (unsigned variant = 0; variant < 8; ++variant) {
+        const auto& rings = invalid[example];
+        std::vector<Point> points;
+        PolygonDomain domain;
+        for (std::size_t r = 0; r < rings.size(); ++r) {
+            std::vector<std::uint32_t> indices;
+            for (auto p : rings[r]) {
+                indices.push_back(static_cast<std::uint32_t>(points.size()));
+                points.push_back(p);
+            }
+            std::rotate(indices.begin(), indices.begin()+variant%indices.size(), indices.end());
+            if (variant & 1U) std::reverse(indices.begin(), indices.end());
+            if (r == 0) domain.outer_ring = indices;
+            else domain.holes.push_back(indices);
+        }
+        if (variant & 2U) std::reverse(domain.holes.begin(), domain.holes.end());
+        Triangulator triangulator;
+        configure_strict(triangulator);
+        bool rejected = false;
+        try {
+            triangulator.set_points(points);
+            triangulator.set_polygons({domain});
+            triangulator.triangulate();
+        } catch (const PolygonValidationError& error) {
+            rejected = true;
+            if (example == 3 || example == 4) {
+                require(error.errors.front().kind ==
+                            PolygonErrorKind::DisconnectedInterior,
+                        "contact cycle was not detected by the topology check");
+            }
+        }
+        require(rejected, "invalid polygon contact was accepted");
+    }
+}
+
+void require_domains_accepted(
+    const std::vector<Point>& points,
+    const std::vector<PolygonDomain>& domains,
+    const std::string& label);
+
+void test_vertex_on_edge_contacts() {
+    using Rings = std::vector<std::vector<Point>>;
+    const std::vector<Point> square = {{0,0},{100,0},{100,100},{0,100}};
+    struct Case {
+        const char* label;
+        Rings rings;
+        bool valid;
+    };
+    const std::vector<Case> cases = {
+        {"hole vertex on outer edge", {square, {{50,0},{60,20},{40,20}}}, true},
+        {"hole vertex on outer edge, outside", {square, {{50,0},{40,-20},{60,-20}}}, false},
+        {"hole vertex on outer edge, along it", {square, {{50,0},{60,0},{55,20}}}, false},
+        {"hole across outer edge", {square, {{40,0},{60,0},{50,20}}}, false},
+        {"two hole vertices on outer edges",
+         {square, {{50,0},{100,50},{50,20}}}, false},
+        {"hole vertex on outer edge and a shared corner",
+         {square, {{50,0},{100,100},{70,20}}}, false},
+        {"reflex outer vertex on hole edge",
+         {{{0,0},{100,0},{100,100},{50,60},{0,100}}, {{20,60},{80,60},{50,40}}},
+         true},
+        {"outer vertex on hole edge, hole outside",
+         {{{0,0},{100,0},{100,100},{50,60},{0,100}}, {{20,60},{80,60},{50,80}}},
+         false},
+        {"hole vertex on another hole's edge",
+         {square, {{20,20},{50,20},{50,60},{20,60}}, {{50,40},{80,30},{80,50}}},
+         true},
+        {"hole vertex inside another hole's edge",
+         {square, {{20,20},{50,20},{50,60},{20,60}}, {{50,40},{30,30},{30,50}}},
+         false},
+        {"chain of holes along the outer edge",
+         {square, {{50,0},{60,20},{40,20}}, {{50,20},{60,40},{40,40}}}, true},
+        {"holes closing a loop",
+         {square, {{50,0},{60,50},{40,50}}, {{50,50},{80,60},{60,70}}}, true},
+        {"holes closing a loop through the outer ring",
+         {square, {{50,0},{60,50},{40,50}}, {{50,50},{60,80},{50,100}}}, false},
+    };
+    for (const Case& test : cases) {
+        for (unsigned variant = 0; variant < 32; ++variant) {
+            std::int32_t scale = variant & 16U ? 1000003 : 1;
+#if !defined(__SIZEOF_INT128__)
+            scale = 1;
+#endif
+            std::vector<Point> points;
+            PolygonDomain domain;
+            for (std::size_t r = 0; r < test.rings.size(); ++r) {
+                std::vector<std::uint32_t> ring;
+                for (Point p : test.rings[r]) {
+                    if (variant & 8U) std::swap(p.x, p.y);
+                    ring.push_back(static_cast<std::uint32_t>(points.size()));
+                    points.push_back({p.x * scale, p.y * scale});
+                }
+                std::rotate(ring.begin(), ring.begin() + variant % 3, ring.end());
+                if (variant & (r == 0 ? 1U : 2U)) std::reverse(ring.begin(), ring.end());
+                if (variant & 4U) ring.push_back(ring.front());
+                if (r == 0) domain.outer_ring = ring;
+                else domain.holes.push_back(ring);
+            }
+            if (variant & 4U) std::reverse(domain.holes.begin(), domain.holes.end());
+            const std::string label =
+                std::string(test.label) + " " + std::to_string(variant);
+            if (test.valid) {
+                require_domains_accepted(points, {domain}, label);
+                continue;
+            }
+            Triangulator triangulator;
+            triangulator.set_points(points);
+            triangulator.set_polygons({domain});
+            const auto errors = triangulator.triangulate().polygon_errors;
+            require(errors.size() == 1 &&
+                        (errors[0].kind == PolygonErrorKind::RingsIntersect ||
+                         errors[0].kind == PolygonErrorKind::DisconnectedInterior),
+                    label + ": was not rejected");
+        }
+    }
+}
+
 void test_invalid_polygons() {
     const std::vector<Point> square = {
         {0, 0}, {100, 0}, {100, 100}, {0, 100},
@@ -1954,6 +2227,7 @@ void test_invalid_polygons() {
         {-20, 20}, {-5, 20}, {-5, 40}, {-20, 40},
     };
     Triangulator triangulator;
+    configure_strict(triangulator);
     require_invalid(
         [&] { triangulate_polygon(triangulator, square, {0, 1}); },
         "polygon ring with fewer than three indices");
@@ -1989,12 +2263,6 @@ void test_invalid_polygons() {
                 square, {0, 1, 2, 3}, {{12, 13, 14, 15}});
         },
         "hole outside the polygon");
-    require_invalid(
-        [&] {
-            triangulate_polygon(triangulator,
-                square, {0, 1, 2, 3}, {{0, 4, 5}});
-        },
-        "hole touching the outer ring");
 
     const std::vector<Point> crossing_outer = {
         {0, 0}, {100, 0}, {100, 100}, {0, 100},
@@ -2059,6 +2327,264 @@ void test_invalid_polygons() {
         {0, 1, 2, 3},
         {},
         "reuse after invalid polygon input");
+}
+
+void test_polygon_error_reports() {
+    using Kind = PolygonErrorKind;
+    using Coordinates = std::vector<Point>;
+    struct Case {
+        Kind kind;
+        std::vector<Coordinates> rings;
+        // Expected {ring, vertex} on each side of the conflict.
+        std::array<std::uint32_t, 2> at;
+        std::array<std::uint32_t, 2> other;
+        Point location;
+    };
+    const Coordinates square = {{0,0},{100,0},{100,100},{0,100}};
+    const std::vector<Case> cases = {
+        // A point listed several times in a row counts once.
+        {Kind::TooFewVertices, {{{0,0},{100,0},{100,0}}},
+         {0,0}, {0,0}, {0,0}},
+        {Kind::RepeatedVertex,
+         {{{0,0},{100,0},{100,0},{50,50},{50,50},{100,0},{100,0},{0,100}}},
+         {0,5}, {0,1}, {100,0}},
+        {Kind::SelfIntersection,
+         {{{0,0},{0,0},{100,100},{100,100},{100,0},{0,100},{0,100},{0,0}}},
+         {0,1}, {0,4}, {50,50}},
+        {Kind::TooFewVertices, {square, {{20,20},{30,30},{20,20}}},
+         {1,0}, {1,0}, {20,20}},
+        {Kind::RepeatedVertex, {{{0,0},{100,0},{50,50},{100,0},{0,100}}},
+         {0,3}, {0,1}, {100,0}},
+        {Kind::OverlappingEdges, {{{0,0},{100,0},{50,0},{0,100}}},
+         {0,0}, {0,1}, {100,0}},
+        // The spike is at the first vertex, so its edges wrap around.
+        {Kind::OverlappingEdges, {{{100,0},{50,0},{0,100},{0,0}}},
+         {0,3}, {0,0}, {100,0}},
+        {Kind::SelfIntersection, {{{0,0},{100,100},{100,0},{0,100}}},
+         {0,0}, {0,2}, {50,50}},
+        // A crossing that is off the integer grid.
+        {Kind::SelfIntersection, {{{0,0},{100,100},{100,0},{0,50}}},
+         {0,0}, {0,2}, {33,33}},
+        {Kind::SelfIntersection, {{{0,0},{100,0},{100,100},{50,0},{0,100}}},
+         {0,0}, {0,2}, {50,0}},
+        // Crossings and contacts between rings, including a closing edge.
+        {Kind::RingsIntersect, {square, {{-10,40},{20,40},{20,60}}},
+         {1,0}, {0,3}, {0,40}},
+        // A hole vertex on the outer ring's edge, but outside it.
+        {Kind::RingsIntersect, {square, {{50,0},{40,-20},{60,-20}}},
+         {1,0}, {0,0}, {50,0}},
+        {Kind::DisconnectedInterior, {square, {{0,0},{100,100},{20,80}}},
+         {1,1}, {0,2}, {100,100}},
+        {Kind::HoleOutsideOuterRing, {square, {{200,0},{220,0},{200,20}}},
+         {1,0}, {0,0}, {200,0}},
+        {Kind::NestedHoles,
+         {square, {{10,10},{90,10},{90,90},{10,90}}, {{40,40},{60,40},{50,60}}},
+         {2,0}, {1,0}, {40,40}},
+    };
+    // Shift every case to polygon 1, beside a valid polygon on either side.
+    const auto append = [](std::vector<Point>& points,
+                           const std::vector<Coordinates>& rings,
+                           std::int32_t x, std::int32_t scale) {
+        PolygonDomain domain;
+        for (std::size_t r = 0; r < rings.size(); ++r) {
+            std::vector<std::uint32_t> ring;
+            for (const Point p : rings[r]) {
+                ring.push_back(static_cast<std::uint32_t>(points.size()));
+                points.push_back({x + scale * p.x, scale * p.y});
+            }
+            if (r == 0) domain.outer_ring = ring;
+            else domain.holes.push_back(ring);
+        }
+        return domain;
+    };
+    for (const Case& test : cases) {
+        // The large scale selects wide predicates where they exist.
+        for (const std::int32_t scale : {1, 10000}) {
+            const std::string label =
+                "error report " + std::to_string(&test - cases.data());
+            const std::int32_t offset = 1000 * scale;
+            std::vector<Point> points;
+            const PolygonDomain before = append(points, {square}, -offset, scale);
+            PolygonDomain bad = append(points, test.rings, 0, scale);
+            const PolygonDomain after = append(points, {square}, offset, scale);
+#if !defined(__SIZEOF_INT128__)
+            if (scale != 1) continue;
+#endif
+            Triangulator triangulator;
+            configure(triangulator, 1, ResultDetail::Full);
+            triangulator.set_points(points);
+            triangulator.set_polygons({before, bad, after});
+            const auto result = triangulator.triangulate();
+            require(result.polygon_errors.size() == 1,
+                    label + ": expected exactly one error");
+            const PolygonError& error = result.polygon_errors[0];
+            require(error.kind == test.kind,
+                    label + ": wrong kind: " + to_string(error));
+            require(error.at.polygon == 1 && error.other.polygon == 1 &&
+                        error.at.ring == test.at[0] &&
+                        error.at.vertex == test.at[1] &&
+                        error.other.ring == test.other[0] &&
+                        error.other.vertex == test.other[1],
+                    label + ": wrong vertex: " + to_string(error));
+            const Point expected = test.location;
+            // Rounding differs by up to one unit of the unscaled grid.
+            require(error.location.has_value() &&
+                        std::abs(error.location->x - scale * expected.x) < scale &&
+                        std::abs(error.location->y - scale * expected.y) < scale,
+                    label + ": wrong location: " + to_string(error));
+
+            Triangulator reference;
+            configure(reference, 1, ResultDetail::Full);
+            // As if the skipped polygon's points had not been given.
+            std::vector<Point> kept_points = points;
+            for (std::size_t i = before.outer_ring.size();
+                 i < after.outer_ring.front(); ++i) {
+                kept_points[i] = kept_points[0];
+            }
+            reference.set_points(kept_points);
+            reference.set_polygons({before, after});
+            const auto kept = reference.triangulate();
+            require(kept.polygon_errors.empty() && kept.triangles.size() == 4,
+                    label + ": valid polygons were not kept");
+            require(benchmark_support::meshes_equal(
+                        result.triangles, kept.triangles) &&
+                        result.hull == kept.hull,
+                    label + ": skipped polygon changed the mesh");
+            require_exported_adjacency(result, label);
+        }
+    }
+
+    // Positions refer to the ring as listed: rotated, reversed, or closed.
+    const std::vector<Point> bow = {{0,0},{100,100},{100,0},{0,100}};
+    for (std::uint32_t rotation = 0; rotation < 4; ++rotation) {
+        for (const bool reversed : {false, true}) {
+            std::vector<std::uint32_t> ring = {0, 1, 2, 3};
+            std::rotate(ring.begin(),
+                        ring.begin() + static_cast<std::ptrdiff_t>(rotation),
+                        ring.end());
+            if (reversed) std::reverse(ring.begin(), ring.end());
+            ring.push_back(ring.front());
+            Triangulator triangulator;
+            triangulator.set_points(bow);
+            triangulator.set_polygons({{ring, {}}});
+            const auto errors = triangulator.triangulate().polygon_errors;
+            require(errors.size() == 1, "closed bow tie was accepted");
+            const auto a = ring[errors[0].at.vertex] +
+                           ring[errors[0].at.vertex + 1];
+            const auto b = ring[errors[0].other.vertex] +
+                           ring[errors[0].other.vertex + 1];
+            // The crossing diagonals are 0-1 and 2-3.
+            require((a == 1 && b == 5) || (a == 5 && b == 1),
+                    "bow tie edges are not the listed diagonals");
+        }
+    }
+    // Holes are normalized to one winding internally; list both.
+    for (const bool reversed : {false, true}) {
+        const std::vector<Point> points = {
+            {0,0},{100,0},{100,100},{0,100},{50,40},{70,60},{150,50},{60,20}};
+        std::vector<std::uint32_t> hole = {4, 5, 6, 7};
+        if (reversed) std::reverse(hole.begin(), hole.end());
+        Triangulator triangulator;
+        triangulator.set_points(points);
+        triangulator.set_polygons({{{0, 1, 2, 3}, {hole}}});
+        const auto errors = triangulator.triangulate().polygon_errors;
+        require(errors.size() == 1 && errors[0].kind == Kind::RingsIntersect,
+                "crossing hole was accepted");
+        const auto a = hole[errors[0].at.vertex];
+        const auto b = hole[(errors[0].at.vertex + 1) % 4];
+        require((a == 6) != (b == 6) && errors[0].other.ring == 0 &&
+                    errors[0].other.vertex == 1 &&
+                    errors[0].location->x == 100,
+                "crossing hole edge was misreported: " + to_string(errors[0]));
+    }
+
+    // Several bad polygons, index errors included, in one strict or lenient run.
+    const std::vector<Point> points = {
+        {0,0},{100,0},{100,100},{0,100},
+        {50,50},{150,50},{150,150},{50,150},
+        {110,0},{140,0},{140,40},{110,40},
+        {10,10},{10,20},{20,10},
+    };
+    const std::vector<PolygonDomain> polygons = {
+        {{0, 1, 99}, {}},
+        {{}, {}},
+        {{0, 1, 2, 3}, {}},
+        {{4, 5, 6, 7}, {}},                // Overlaps polygon 2.
+        {{8, 9, 10, 11}, {}},              // Valid despite skipped neighbors.
+        {{0, 1, 2, 3}, {}},                // Duplicates polygon 2.
+        {{12, 13, 14}, {}},                // Nested inside polygon 2.
+    };
+    Triangulator triangulator;
+    triangulator.set_points(points);
+    triangulator.set_polygons(polygons);
+    const auto lenient = triangulator.triangulate();
+    benchmark_support::Exact area = 0;
+    for (const Triangle& t : lenient.triangles) {
+        area += benchmark_support::orient(points[t.i0], points[t.i1], points[t.i2]);
+    }
+    require(area == 2 * (100 * 100 + 30 * 40), "valid polygons were not retained");
+    const auto& errors = lenient.polygon_errors;
+    require(errors.size() == 5, "not every bad polygon was reported");
+    require(errors[0].kind == Kind::IndexOutOfRange &&
+                errors[0].at.polygon == 0 && errors[0].at.vertex == 2 &&
+                !errors[0].location,
+            "index error was misreported");
+    require(errors[1].kind == Kind::TooFewVertices &&
+                errors[1].at.polygon == 1 && !errors[1].location,
+            "empty ring was misreported");
+    require(errors[2].kind == Kind::PolygonsOverlap &&
+                errors[2].at.polygon == 3 && errors[2].other.polygon == 2 &&
+                errors[2].location->x == 100 && errors[2].location->y == 50,
+            "overlap was misreported: " + to_string(errors[2]));
+    require(errors[3].kind == Kind::PolygonsOverlap &&
+                errors[3].at.polygon == 5 && errors[3].other.polygon == 2,
+            "duplicate polygon was misreported: " + to_string(errors[3]));
+    require(errors[4].kind == Kind::PolygonsOverlap &&
+                errors[4].at.polygon == 6 && errors[4].at.vertex == 0 &&
+                errors[4].location->x == 10 && errors[4].location->y == 10,
+            "nested polygon was misreported: " + to_string(errors[4]));
+    require(to_string(errors[0]) ==
+                "polygon 0, ring 0, vertex 2: point index is out of range",
+            "unexpected error text: " + to_string(errors[0]));
+    require(to_string(errors[2]).find("), conflicts with polygon 2, ring 0") !=
+                std::string::npos,
+            "unexpected error text: " + to_string(errors[2]));
+
+    configure_strict(triangulator);
+    triangulator.set_points(points);
+    triangulator.set_polygons(polygons);
+    bool rejected = false;
+    try {
+        triangulator.triangulate();
+    } catch (const PolygonValidationError& error) {
+        rejected = true;
+        require(error.errors.size() == 5 &&
+                    std::string(error.what()).find(to_string(errors[0])) == 0,
+                "strict mode did not report every bad polygon");
+    }
+    require(rejected, "strict mode accepted bad polygons");
+    triangulator.set_points(points);
+    triangulator.set_polygons({polygons[2]});
+    require(!triangulator.triangulate().triangles.empty(),
+            "strict mode rejected a valid polygon");
+
+    // No polygon survives: an empty mesh, not the unclipped convex hull.
+    configure(triangulator, 1, ResultDetail::Full);
+    triangulator.set_points(points);
+    triangulator.set_constraints({{8, 10}});
+    triangulator.set_polygons({polygons[0]});
+    const auto empty = triangulator.triangulate();
+    require(empty.triangles.empty() && empty.halfedges.empty() &&
+                empty.hull.size() > 2 && empty.polygon_errors.size() == 1,
+            "skipping every polygon did not produce an empty mesh");
+    triangulator.set_points({{0,0},{1,1},{3,3}});
+    triangulator.set_polygons({{{0, 1, 2}, {}}});
+    const auto line = triangulator.triangulate();
+    require(line.triangles.empty() &&
+                line.hull == std::vector<std::uint32_t>({0, 2}) &&
+                line.polygon_errors.size() == 1 &&
+                line.polygon_errors[0].kind == Kind::OverlappingEdges,
+            "collinear polygon was misreported");
 }
 
 void test_stateful_api_lifecycle() {
@@ -2386,6 +2912,32 @@ void test_polygon_clipping_across_standalone_constraints() {
     require(
         mesh_has_edge(disjoint.triangles, 0, 2),
         "polygon clipping removed a retained standalone constraint");
+
+    // Multiple flood components with many unlisted collinear boundary sites.
+    // Standalone constraints divide the exterior and holes but must not stop
+    // exclusion, and full export must retain the original input hull.
+    std::vector<Point> grid;
+    for (std::int32_t y = -12; y <= 12; ++y) {
+        for (std::int32_t x = -12; x <= 12; ++x) {
+            grid.push_back({x, y});
+        }
+    }
+    const auto grid_index = [](std::int32_t x, std::int32_t y) {
+        return static_cast<std::uint32_t>((y + 12) * 25 + x + 12);
+    };
+    const auto rectangle = [&](std::int32_t x0, std::int32_t y0,
+                               std::int32_t x1, std::int32_t y1) {
+        return std::vector<std::uint32_t>{grid_index(x0, y0), grid_index(x1, y0),
+                                           grid_index(x1, y1), grid_index(x0, y1)};
+    };
+    check(grid,
+          {{rectangle(-10, -10, 10, 10),
+            {rectangle(-8, -8, -4, -4), rectangle(-8, 4, -4, 8),
+             rectangle(4, -8, 8, -4), rectangle(4, 4, 8, 8)}}},
+          {{grid_index(-12, -6), grid_index(12, -6)},
+           {grid_index(-12, 6), grid_index(12, 6)},
+           {grid_index(0, -12), grid_index(0, 12)}},
+          "dense grid with several excluded components");
 }
 
 void test_large_polygon_validation() {
@@ -2416,6 +2968,7 @@ void test_large_polygon_validation() {
                            const std::vector<PolygonDomain>& domains,
                            const char* label) {
         Triangulator triangulator;
+        configure_strict(triangulator);
         triangulator.set_points(points);
         triangulator.set_polygons(domains);
         require_invalid([&] { triangulator.triangulate(); }, label);
@@ -2442,9 +2995,43 @@ void test_large_polygon_validation() {
         auto backtrack = ring;
         std::swap(backtrack[1], backtrack[2]);
         reject(points, {{backtrack, {}}}, "large adjacent edge overlap");
+        auto late_backtrack = ring;
+        std::swap(late_backtrack[ring.size() - 2], late_backtrack.back());
+        reject(points, {{late_backtrack, {}}}, "late adjacent edge overlap");
+        auto late_crossing = ring;
+        std::swap(late_crossing[ring.size() / 2], late_crossing.back());
+        reject(points, {{late_crossing, {}}}, "crossing involving final ring edges");
         auto touching_points = points;
         touching_points[ring.size() / 2 + 1] = {origin + 2, origin};
         reject(touching_points, {{ring, {}}}, "large nonadjacent edge contact");
+    }
+
+    // The same indexed ring has both an adjacent overlap and a crossing.
+    // Its original starting vertex determines which diagnostic wins; a faster
+    // spatial traversal must not change that diagnostic precedence.
+    std::vector<Point> diagnostic_points;
+    const auto diagnostic_ring = square(diagnostic_points, 0, 0, 4, 16);
+    for (std::size_t rotation : {0U, 16U, 32U, 48U}) {
+        auto ring = diagnostic_ring;
+        std::swap(ring[1], ring[2]);
+        std::swap(ring[32], ring[63]);
+        std::rotate(
+            ring.begin(), ring.begin() + static_cast<std::ptrdiff_t>(rotation),
+            ring.end());
+        Triangulator triangulator;
+        configure_strict(triangulator);
+        bool rejected = false;
+        try {
+            triangulate_polygon(triangulator, diagnostic_points, ring);
+        } catch (const PolygonValidationError& error) {
+            rejected = true;
+            const auto expected = rotation == 0
+                ? PolygonErrorKind::OverlappingEdges
+                : PolygonErrorKind::SelfIntersection;
+            require(error.errors.front().kind == expected,
+                    "indexed ring changed rejection precedence");
+        }
+        require(rejected, "indexed ring accepted multiple defects");
     }
 
     std::vector<Point> points;
@@ -2463,6 +3050,47 @@ void test_large_polygon_validation() {
     reject(points, {{outer, {touching}}}, "large hole touching outer boundary");
     const auto crossing = square(points, 224, 0, 4, 16);
     reject(points, {{outer, {crossing}}}, "large hole crossing outer boundary");
+
+    // Reuse a large outer index for many disjoint holes, including reversed
+    // input windings. Bounding-box filters must preserve boundary contacts
+    // and nested-hole rejection, not merely separated valid rings.
+    std::vector<Point> many_points;
+    auto many_outer = square(many_points, 0, 0, 32, 32);
+    std::vector<std::vector<std::uint32_t>> many_holes;
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            many_holes.push_back(square(many_points, 40 + 100*x, 40 + 100*y, 1, 16));
+        }
+    }
+    for (int winding = 0; winding < 2; ++winding) {
+        const auto mesh = triangulate_polygon(
+            triangulator, many_points, many_outer, many_holes);
+        require_valid_polygon_mesh(
+            many_points, mesh, many_outer, many_holes, "cached many-hole validation");
+        std::reverse(many_outer.begin(), many_outer.end());
+        for (auto& ring : many_holes) {
+            std::reverse(ring.begin(), ring.end());
+        }
+    }
+    auto corner_holes = many_holes;
+    corner_holes.push_back(square(many_points, 56, 56, 2, 1));
+    configure(triangulator, 1, ResultDetail::Full);
+    triangulator.set_points(many_points);
+    triangulator.set_polygons({{many_outer, corner_holes}});
+    const auto corner_mesh = triangulator.triangulate();
+    PolygonDomain canonical{many_outer, corner_holes};
+    for (auto& ring : canonical.holes)
+        for (auto& v : ring) v = corner_mesh.representatives[v];
+    require_valid_polygon_mesh(many_points, corner_mesh.triangles,
+                              canonical.outer_ring, canonical.holes,
+                              "indexed holes meet at a shared vertex");
+    require_exported_adjacency(corner_mesh, "indexed hole contact adjacency");
+    auto nested_holes = many_holes;
+    nested_holes.push_back(square(many_points, 44, 44, 2, 1));
+    reject(many_points, {{many_outer, nested_holes}}, "nested hole after bounds filtering");
+    auto outside_holes = many_holes;
+    outside_holes.push_back(square(many_points, 2000, 2000, 2, 1));
+    reject(many_points, {{many_outer, outside_holes}}, "disjoint hole outside outer ring");
 }
 
 void test_invalid_batched_domains() {
@@ -2470,6 +3098,7 @@ void test_invalid_batched_domains() {
                            std::vector<PolygonDomain> domains,
                            const char* label) {
         Triangulator triangulator;
+        configure_strict(triangulator);
         triangulator.set_points(points);
         triangulator.set_polygons(std::move(domains));
         require_invalid([&] { triangulator.triangulate(); }, label);
@@ -2485,14 +3114,256 @@ void test_invalid_batched_domains() {
         "overlapping outer domains");
     reject(
         {{0, 0}, {10, 0}, {10, 10}, {0, 10},
-         {10, 2}, {15, 2}, {15, 8}, {10, 8}},
-        {{{0, 1, 2, 3}, {}}, {{4, 5, 6, 7}, {}}},
-        "touching outer domains");
-    reject(
-        {{0, 0}, {10, 0}, {10, 10}, {0, 10},
          {2, 2}, {8, 2}, {8, 8}, {2, 8}},
         {{{0, 1, 2, 3}, {}}, {{4, 5, 6, 7}, {}}},
         "nested outer domains");
+}
+
+// Checks that a batch is accepted and its mesh covers each polygon once.
+void require_domains_accepted(
+    const std::vector<Point>& points,
+    const std::vector<PolygonDomain>& domains,
+    const std::string& label) {
+    benchmark_support::Exact expected = 0;
+    const auto ring_area = [&](const std::vector<std::uint32_t>& ring) {
+        benchmark_support::Exact area = 0;
+        for (std::size_t i = 1; i + 1 < ring.size(); ++i) {
+            area += benchmark_support::orient(
+                points[ring[0]], points[ring[i]], points[ring[i + 1]]);
+        }
+        return area < 0 ? -area : area;
+    };
+    for (const PolygonDomain& domain : domains) {
+        expected += ring_area(domain.outer_ring);
+        for (const auto& hole : domain.holes) expected -= ring_area(hole);
+    }
+    Triangulator triangulator;
+    configure(triangulator, 1, ResultDetail::Full);
+    triangulator.set_points(points);
+    triangulator.set_polygons(domains);
+    const auto result = triangulator.triangulate();
+    require(result.polygon_errors.empty(),
+            label + ": rejected: " +
+                (result.polygon_errors.empty()
+                     ? std::string()
+                     : to_string(result.polygon_errors[0])));
+    benchmark_support::Exact area = 0;
+    for (const Triangle& t : result.triangles) {
+        area += benchmark_support::orient(
+            points[t.i0], points[t.i1], points[t.i2]);
+    }
+    require(area == expected, label + ": wrong area");
+    require_exported_adjacency(result, label);
+}
+
+void test_touching_polygon_domains() {
+    using Rings = std::vector<std::vector<Point>>;
+    const auto box = [](int x0, int y0, int x1, int y1) {
+        return std::vector<Point>{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+    };
+    struct Case {
+        const char* label;
+        std::vector<Rings> polygons;
+        bool valid;
+    };
+    const auto a = box(0, 0, 10, 10);
+    const std::vector<Case> cases = {
+        {"shared wall", {{a}, {box(10, 0, 20, 10)}}, true},
+        {"part of a wall", {{a}, {box(10, 2, 20, 8)}}, true},
+        {"offset wall", {{a}, {box(10, 5, 20, 15)}}, true},
+        {"shared corner", {{a}, {box(10, 10, 20, 20)}}, true},
+        {"corner on an edge", {{a}, {{{10, 5}, {20, 0}, {20, 10}}}}, true},
+        {"four around a point",
+         {{a}, {box(10, 0, 20, 10)}, {box(10, 10, 20, 20)}, {box(0, 10, 10, 20)}},
+         true},
+        // The enclosed courtyard belongs to no polygon.
+        {"courtyard",
+         {{box(0, 0, 30, 10)}, {box(0, 20, 30, 30)},
+          {box(0, 10, 10, 20)}, {box(20, 10, 30, 20)}}, true},
+        {"courtyard closed by corners",
+         {{box(10, 0, 20, 10)}, {box(20, 10, 30, 20)},
+          {box(10, 20, 20, 30)}, {box(0, 10, 10, 20)}}, true},
+        {"island in a hole",
+         {{box(0, 0, 40, 40), box(10, 10, 30, 30)}, {box(15, 15, 25, 25)}}, true},
+        {"island listed first",
+         {{box(15, 15, 25, 25)}, {box(0, 0, 40, 40), box(10, 10, 30, 30)}}, true},
+        {"island filling its hole",
+         {{box(0, 0, 40, 40), box(10, 10, 30, 30)}, {box(10, 10, 30, 30)}}, true},
+        {"island splitting its hole",
+         {{box(0, 0, 40, 40), box(10, 10, 30, 30)}, {box(18, 10, 22, 30)}}, true},
+        {"island touching a hole corner",
+         {{box(0, 0, 40, 40), box(10, 10, 30, 30)},
+          {{{10, 10}, {20, 12}, {12, 20}}}}, true},
+        {"identical", {{a}, {a}}, false},
+        {"inside", {{a}, {box(2, 2, 8, 8)}}, false},
+        {"inside sharing a wall", {{a}, {box(0, 2, 8, 8)}}, false},
+        {"inside sharing a corner", {{a}, {{{0, 0}, {6, 3}, {3, 6}}}}, false},
+        {"inside touching an edge", {{a}, {{{0, 5}, {6, 3}, {6, 7}}}}, false},
+        {"containing sharing a wall", {{a}, {box(0, -5, 20, 20)}}, false},
+        {"crossing through vertices", {{a}, {{{0, 0}, {10, 10}, {-5, 20}}}}, false},
+        // Every vertex of each is on the other, but they overlap.
+        {"star of two triangles",
+         {{{{0, 0}, {12, 0}, {6, 12}}}, {{{3, 6}, {9, 6}, {6, 0}}}}, false},
+        {"overlapping a hole wall",
+         {{box(0, 0, 40, 40), box(10, 10, 30, 30)}, {box(10, 10, 31, 30)}}, false},
+        {"covering a hole",
+         {{box(0, 0, 40, 40), box(10, 10, 30, 30)}, {box(0, 0, 40, 40)}}, false},
+    };
+    for (const Case& test : cases) {
+        for (std::uint32_t variant = 0; variant < 24; ++variant) {
+            // The large scale selects wide predicates where they exist.
+            std::int32_t scale = variant & 1U ? 1000003 : 1;
+#if !defined(__SIZEOF_INT128__)
+            scale = 1;
+#endif
+            std::vector<Point> points;
+            std::vector<PolygonDomain> domains;
+            for (const Rings& rings : test.polygons) {
+                PolygonDomain domain;
+                for (std::size_t r = 0; r < rings.size(); ++r) {
+                    std::vector<std::uint32_t> ring;
+                    for (Point p : rings[r]) {
+                        if (variant & 2U) std::swap(p.x, p.y);
+                        ring.push_back(static_cast<std::uint32_t>(points.size()));
+                        points.push_back({p.x * scale, p.y * scale});
+                    }
+                    std::rotate(ring.begin(), ring.begin() + variant / 8, ring.end());
+                    if ((variant & 4U) != 0) std::reverse(ring.begin(), ring.end());
+                    if (r == 0) domain.outer_ring = ring;
+                    else domain.holes.push_back(ring);
+                }
+                domains.push_back(domain);
+            }
+            if (test.valid) {
+                require_domains_accepted(points, domains, test.label);
+                continue;
+            }
+            Triangulator triangulator;
+            triangulator.set_points(points);
+            triangulator.set_polygons(domains);
+            const auto errors = triangulator.triangulate().polygon_errors;
+            require(errors.size() == 1 &&
+                        errors[0].kind == PolygonErrorKind::PolygonsOverlap &&
+                        errors[0].at.polygon == 1 && errors[0].other.polygon == 0,
+                    std::string(test.label) + ": overlap was not reported");
+        }
+    }
+
+    // A large grid of cells sharing every wall, plus one overlapping cell.
+    std::vector<Point> points;
+    std::vector<PolygonDomain> domains;
+    constexpr int side = 60;
+    const auto add = [&](const std::vector<Point>& ring) {
+        PolygonDomain domain;
+        for (const Point p : ring) {
+            domain.outer_ring.push_back(static_cast<std::uint32_t>(points.size()));
+            points.push_back(p);
+        }
+        domains.push_back(domain);
+    };
+    for (int y = 0; y < side; ++y) {
+        for (int x = 0; x < side; ++x) {
+            add(box(10 * x, 10 * y, 10 * x + 10, 10 * y + 10));
+        }
+    }
+    require_domains_accepted(points, domains, "grid of shared walls");
+    add(box(5, 5, 15, 15));
+    Triangulator triangulator;
+    triangulator.set_points(points);
+    triangulator.set_polygons(domains);
+    const auto result = triangulator.triangulate();
+    require(result.polygon_errors.size() == 1 &&
+                result.polygon_errors[0].at.polygon == side * side &&
+                result.polygon_errors[0].other.polygon == 0,
+            "overlapping grid cell was not reported");
+    // Its corners are inside valid cells but must not refine them.
+    require(result.triangles.size() == 2 * side * side,
+            "skipped cell's points changed the mesh");
+}
+
+void test_skipped_polygon_points() {
+    const std::vector<Point> points = {
+        {0,0},{100,0},{100,100},{0,100},  // A valid square.
+        {50,50},{150,50},{150,150},       // Overlaps it.
+        {30,20},                          // Not in any polygon.
+        {20,70},                          // Listed by both.
+        {60,70},                          // The end of a constraint.
+    };
+    const std::vector<PolygonDomain> polygons = {
+        {{0, 1, 2, 3}, {}}, {{4, 5, 6, 8, 9}, {}}, {{8, 8, 8}, {}}};
+    for (const bool constrained : {false, true}) {
+        Triangulator triangulator;
+        configure(triangulator, 1, ResultDetail::Full);
+        triangulator.set_points(points);
+        if (constrained) triangulator.set_constraints({{7, 9}});
+        triangulator.set_polygons(polygons);
+        const auto result = triangulator.triangulate();
+        std::array<bool, 10> used{};
+        for (const Triangle& t : result.triangles) {
+            used[t.i0] = used[t.i1] = used[t.i2] = true;
+        }
+        require(result.polygon_errors.size() == 2 && used[0] && used[7] &&
+                    !used[4] && !used[5] && !used[6] && !used[8] &&
+                    used[9] == constrained,
+                "skipped polygon's points were kept, or others dropped");
+        require(result.hull == std::vector<std::uint32_t>({0, 1, 2, 3}) &&
+                    result.report.unique_points == 10 &&
+                    result.report.collapsed_points == 0 &&
+                    result.representatives.size() == 10,
+                "skipped polygon's points changed the result's other fields");
+        require_exported_adjacency(result, "skipped polygon's points");
+    }
+
+    // Too few points for any mesh: report, do not throw.
+    for (const std::vector<Point>& few : std::vector<std::vector<Point>>{
+             {}, {{1, 1}}, {{1, 1}, {2, 2}}, {{1, 1}, {1, 1}, {1, 1}, {2, 2}}}) {
+        for (const auto detail : {ResultDetail::Full, ResultDetail::Triangles}) {
+            std::vector<std::uint32_t> ring(few.size());
+            std::iota(ring.begin(), ring.end(), 0);
+            Triangulator triangulator;
+            configure(triangulator, 1, detail);
+            triangulator.set_points(few);
+            triangulator.set_polygons({{ring, {}}});
+            const auto result = triangulator.triangulate();
+            require(result.triangles.empty() && result.hull.empty() &&
+                        result.polygon_errors.size() == 1 &&
+                        result.polygon_errors[0].kind ==
+                            PolygonErrorKind::TooFewVertices,
+                    "degenerate polygon was not reported");
+            configure_strict(triangulator);
+            triangulator.set_points(few);
+            triangulator.set_polygons({{ring, {}}});
+            require_invalid([&] { triangulator.triangulate(); },
+                            "degenerate polygon in strict mode");
+            triangulator.set_points(few);
+            require_invalid([&] { triangulator.triangulate(); },
+                            "too few points without polygons");
+        }
+    }
+
+    // One stray coordinate is blamed on its own polygon.
+    constexpr auto low = std::numeric_limits<std::int32_t>::min();
+    constexpr auto high = std::numeric_limits<std::int32_t>::max();
+    const std::vector<Point> stray = {
+        {0, 0}, {9, 0}, {0, 9}, {20, 5}, {30, 5}, {high, low}, {30, 9}, {low, high}};
+    Triangulator triangulator;
+    configure(triangulator, 1, ResultDetail::Full);
+    triangulator.set_points(stray);
+    triangulator.set_polygons({{{0, 1, 2}, {}}, {{3, 4, 5, 6}, {}}});
+    // Point 7 is in no polygon, so the range is still exceeded.
+    require_invalid([&] { triangulator.triangulate(); }, "stray loose point");
+    triangulator.set_points({stray.begin(), stray.end() - 1});
+    triangulator.set_polygons({{{0, 1, 2}, {}}, {{3, 4, 5, 6}, {}}, {{0, 2}, {}}});
+    const auto result = triangulator.triangulate();
+    require(result.triangles.size() == 1 && result.polygon_errors.size() == 2 &&
+                result.polygon_errors[0].kind == PolygonErrorKind::CoordinateRange &&
+                result.polygon_errors[0].at.polygon == 1 &&
+                result.polygon_errors[0].at.vertex == 2 &&
+                result.polygon_errors[0].location->x == high &&
+                result.polygon_errors[1].at.polygon == 2 &&
+                result.hull == std::vector<std::uint32_t>({0, 1, 2}) &&
+                result.representatives.size() == 7,
+            "stray coordinate was not blamed on its polygon");
 }
 
 void test_invalid_inputs() {
@@ -2660,12 +3531,19 @@ int main() {
         delaunay32::test_polygon_radial_cases();
         delaunay32::test_parallel_polygon();
         delaunay32::test_invalid_polygons();
+        delaunay32::test_polygon_error_reports();
+        delaunay32::test_polygon_vertex_contacts();
+        delaunay32::test_parallel_polygon_vertex_contact();
+        delaunay32::test_invalid_polygon_contacts();
+        delaunay32::test_vertex_on_edge_contacts();
         delaunay32::test_stateful_api_lifecycle();
         delaunay32::test_geometry_setter_replacement_and_clearing();
         delaunay32::test_batched_polygon_domains();
         delaunay32::test_polygon_clipping_across_standalone_constraints();
         delaunay32::test_large_polygon_validation();
         delaunay32::test_invalid_batched_domains();
+        delaunay32::test_touching_polygon_domains();
+        delaunay32::test_skipped_polygon_points();
         delaunay32::test_invalid_inputs();
         std::cout
             << "validation passed: deterministic, duplicate, collinear, "
