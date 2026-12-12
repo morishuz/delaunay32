@@ -5,6 +5,18 @@ Notable changes to Delaunay32 are documented here. The project follows
 
 ## Unreleased
 
+### Migration
+
+- `Triangulator::kFastCoordinateSpan`, `predicate_width_for_spans()` and
+  `int64_wide_intermediates_for_spans()` are no longer public. Use
+  `kMaxCoordinateSpan` for the supported range and `report.predicate_width`
+  for the path a run selected.
+
+### Changed
+
+- Run serial and parallel sorting, export, and constraint setup through one
+  code path.
+
 ## 0.8.0 - 2026-12-12
 
 ### Migration
