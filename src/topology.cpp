@@ -560,15 +560,10 @@ Triangulator::Impl::build_parallel(
     for (const EdgeCursor& cursor : leaf_cursors) {
         collect_ranges(cursor);
     }
+    // Job order, unlike block addresses, does not depend on thread timing.
     for (const EdgeCursor& cursor : node_cursors) {
         collect_ranges(cursor);
     }
-    std::sort(
-        arena_.ranges.begin(),
-        arena_.ranges.end(),
-        [](const EdgeRange& a, const EdgeRange& b) {
-            return a.first < b.first;
-        });
     return nodes.front().hull;
 }
 

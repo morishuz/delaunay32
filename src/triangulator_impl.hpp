@@ -288,17 +288,31 @@ struct Triangulator::Impl {
     static std::size_t checked_flat_edge_count(
         std::size_t triangle_count);
     // Keep discovery inline in both triangle-only and full-result exporters.
+    // `ranks` is arena_.block_rank, or null when address order is the rank
+    // order; callers hoist it out of their scan loops.
     bool find_export_face(
         std::uint32_t start,
         std::uint32_t& second,
-        std::uint32_t& third) const {
+        std::uint32_t& third,
+        const std::uint32_t* ranks) const {
         if ((arena_.origin[start] & kVisitedBit) != 0) {
             return false;
         }
-        // Both neighbors of a dart in its face sit next to it in the arena.
+        // A face belongs to its lowest-ranked dart. Both neighbors of a dart in
+        // its face sit next to it in the arena.
         second = lnext(start);
         third = sym(onext(start));
-        return start < second && start < third;
+        if (ranks == nullptr) {
+            return start < second && start < third;
+        }
+        const auto rank = [ranks](std::uint32_t dart) {
+            return ranks[dart >> detail::EdgeArena::kBlockShift] +
+                   (dart & (detail::EdgeArena::kBlockDarts - 1));
+        };
+        return rank(start) < rank(second) && rank(start) < rank(third);
+    }
+    const std::uint32_t* export_ranks() const {
+        return arena_.block_rank.empty() ? nullptr : arena_.block_rank.data();
     }
 
     static std::uint32_t sym(std::uint32_t edge) { return edge ^ 1U; }

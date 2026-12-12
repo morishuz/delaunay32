@@ -559,6 +559,7 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
         arena_.ranges.push_back(
             {0, static_cast<std::uint32_t>(arena_.count)});
     }
+    arena_.number_ranges();
     outer_seed_ = sym(hull.x.left_outer);
     return predicate_width;
 }

@@ -1893,6 +1893,27 @@ void test_parallel_polygon() {
         "polygon serial and parallel triangle sets differ");
     require_valid_polygon_mesh(
         points, candidate, outer, holes, "parallel polygon grid");
+    // Thread timing decides which worker claims which edge block; the output
+    // order must not depend on it.
+    for (int run = 0; run < 8; ++run) {
+        Triangulator repeat;
+        configure(repeat, 4, ResultDetail::Full);
+        repeat.set_points(points);
+        repeat.set_polygons({{outer, holes}});
+        const auto first = repeat.triangulate();
+        repeat.set_points(points);
+        repeat.set_polygons({{outer, holes}});
+        const auto second = repeat.triangulate();
+        require(first.triangles.size() == second.triangles.size() &&
+                    std::equal(first.triangles.begin(), first.triangles.end(),
+                               second.triangles.begin(),
+                               [](const Triangle& a, const Triangle& b) {
+                                   return a.i0 == b.i0 && a.i1 == b.i1 &&
+                                          a.i2 == b.i2;
+                               }) &&
+                    first.halfedges == second.halfedges,
+                "parallel output order changed between runs");
+    }
 
     // Alternate clipped and complete exports on the same arena so stale
     // map entries cannot masquerade as neighbors across a removed face.

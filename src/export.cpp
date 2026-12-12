@@ -45,12 +45,13 @@ void Triangulator::Impl::finish_triangle_export() {
                 arena_.ranges.size() * (worker_index + 1) / worker_count;
             for (std::size_t index = first_range; index < last_range; ++index) {
                 const EdgeRange range = arena_.ranges[index];
+                const std::uint32_t* const ranks = export_ranks();
                 std::uint32_t second = 0;
                 std::uint32_t third = 0;
                 for (std::uint32_t start = range.first;
                      start < range.last;
                      ++start) {
-                    if (find_export_face(start, second, third)) {
+                    if (find_export_face(start, second, third, ranks)) {
                         buffer.push_back({
                             points_[org(start)].original,
                             points_[org(second)].original,

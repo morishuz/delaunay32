@@ -83,12 +83,13 @@ void Triangulator::Impl::finish_full_export() {
                      index < last_range;
                      ++index) {
                     const EdgeRange range = arena_.ranges[index];
+                    const std::uint32_t* const ranks = export_ranks();
                     std::uint32_t second = 0;
                     std::uint32_t third = 0;
                     for (std::uint32_t start = range.first;
                          start < range.last;
                          ++start) {
-                        if (find_export_face(start, second, third)) {
+                        if (find_export_face(start, second, third, ranks)) {
                             visit(start, second, third);
                         }
                     }

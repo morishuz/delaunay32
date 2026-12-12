@@ -19,7 +19,8 @@ struct EdgeArena {
     // Production benchmarks use about 8.1 darts/point. Nine provides measured
     // headroom, not a geometric upper bound.
     static constexpr std::size_t kDartsPerPoint = 9;
-    static constexpr std::uint32_t kBlockDarts = 4096;
+    static constexpr unsigned kBlockShift = 12;
+    static constexpr std::uint32_t kBlockDarts = 1U << kBlockShift;
     // Tests lower this cap on the fixed parallel arena to exercise the
     // serial fallback without pathological data.
     inline static std::size_t test_dart_limit = SIZE_MAX;
@@ -36,17 +37,31 @@ struct EdgeArena {
         std::uint32_t end = 0;
         std::uint32_t range_first = 0;
         std::atomic<std::size_t>* block_counter = nullptr;
-        std::vector<Range> ranges;
+        // Ranges in a deterministic order; parallel ranges each fill at most one
+    // block from its start.
+    std::vector<Range> ranges;
+    // Rank of each block's first dart when darts are numbered in range order;
+    // empty when that order is the address order.
+    std::vector<std::uint32_t> block_rank;
     };
 
     std::vector<std::uint32_t> origin;
     std::vector<std::uint32_t> next;
     std::vector<std::uint32_t> prev;
+    // Ranges in a deterministic order; parallel ranges each fill at most one
+    // block from its start.
     std::vector<Range> ranges;
+    // Rank of each block's first dart when darts are numbered in range order;
+    // empty when that order is the address order.
+    std::vector<std::uint32_t> block_rank;
     std::size_t count = 0;
     std::size_t capacity_limit = 0;
 
     void resize(std::size_t dart_count);
+    // Numbers darts in range order, so that dart order and face ownership do
+    // not depend on which thread claimed which block.
+    void number_ranges();
+
     static void finish_cursor(Cursor& cursor);
     template <bool ParallelAllocation = false>
     std::uint32_t make_edge(
@@ -69,6 +84,27 @@ inline void EdgeArena::resize(std::size_t dart_count) {
     origin.resize(dart_count);
     next.resize(dart_count);
     prev.resize(dart_count);
+}
+
+inline void EdgeArena::number_ranges() {
+    block_rank.clear();
+    if (ranges.size() == 1 && ranges.front().first == 0) {
+        return;
+    }
+    std::uint32_t end = 0;
+    for (const Range range : ranges) {
+        end = std::max(end, range.last);
+    }
+    block_rank.assign((end + kBlockDarts - 1) >> kBlockShift, 0);
+    std::uint32_t rank = 0;
+    for (const Range range : ranges) {
+        for (std::uint32_t block = range.first >> kBlockShift;
+             block << kBlockShift < range.last;
+             ++block) {
+            block_rank[block] = rank + (block << kBlockShift) - range.first;
+        }
+        rank += range.last - range.first;
+    }
 }
 
 inline void EdgeArena::acquire_block(Cursor& cursor) {
