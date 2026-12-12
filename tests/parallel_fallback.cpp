@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+#include "edge_arena.hpp"
+#include "predicates.hpp"
 #include "support.hpp"
 
 #include "delaunay32/delaunay.hpp"
@@ -47,9 +49,8 @@ void require_fallback_matches(
     configure(serial, 1);
     const std::vector<Triangle> expected = triangulate(serial, points);
 
-    // This executable links a private library variant with an arena large
-    // enough to build substantial partial topology but too small to finish
-    // this input. Its final block has only one dart; an edge needs two, so
+    // main() caps the parallel arena so that it is large enough to build
+    // substantial partial topology but too small to finish this input. Its final block has only one dart; an edge needs two, so
     // this also exercises rejection of a partial final block. A successful
     // result proves that the partial topology was discarded and the input
     // was rebuilt through the growable serial allocator.
@@ -96,6 +97,8 @@ void require_fallback_matches(
 }  // namespace
 
 int main() {
+    // The final block deliberately holds one dart, short of a complete edge.
+    delaunay32::detail::EdgeArena::test_dart_limit = 262145;
     try {
         using delaunay32::Point;
         namespace support = delaunay32::benchmark_support;
@@ -135,7 +138,7 @@ int main() {
         const std::uint64_t y_span = static_cast<std::uint64_t>(
             static_cast<std::int64_t>(maximum_y->y) - minimum_y->y);
         require(
-            delaunay32::Triangulator::predicate_width_for_spans(
+            delaunay32::detail::predicate_width_for_spans(
                 x_span, y_span) == delaunay32::PredicateWidth::Int128,
             "wide fallback input did not select int128 predicates");
         require_fallback_matches(wide_points, "int128 predicates");

@@ -20,6 +20,9 @@ struct EdgeArena {
     // headroom, not a geometric upper bound.
     static constexpr std::size_t kDartsPerPoint = 9;
     static constexpr std::uint32_t kBlockDarts = 4096;
+    // Tests lower this cap on the fixed parallel arena to exercise the
+    // serial fallback without pathological data.
+    inline static std::size_t test_dart_limit = SIZE_MAX;
 
     struct Range {
         std::uint32_t first = 0;
@@ -73,13 +76,7 @@ inline void EdgeArena::acquire_block(Cursor& cursor) {
     if (cursor.block_counter == nullptr) {
         throw std::logic_error("parallel edge cursor has no block counter");
     }
-    std::size_t limit = capacity_limit;
-#if defined(DELAUNAY32_TEST_PARALLEL_EDGE_ARENA_DART_LIMIT)
-    limit = std::min(
-        limit,
-        static_cast<std::size_t>(
-            DELAUNAY32_TEST_PARALLEL_EDGE_ARENA_DART_LIMIT));
-#endif
+    const std::size_t limit = capacity_limit;
     const std::size_t first =
         cursor.block_counter->fetch_add(
             kBlockDarts, std::memory_order_relaxed);

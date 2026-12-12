@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "triangulator_impl.hpp"
+#include "predicates.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -48,31 +49,6 @@ TriangulationResult Triangulator::triangulate() {
     return implementation().triangulate();
 }
 
-namespace {
-
-// Shared predicate-span checks for Int64 vs Int128 certification.
-template <typename UnsignedWide>
-bool product_fits(
-    UnsignedWide lift_bound,
-    UnsignedWide factor,
-    UnsignedWide limit) noexcept {
-    return factor == 0 || lift_bound <= limit / factor;
-}
-
-template <typename UnsignedWide>
-bool predicates_fit_limit(
-    UnsignedWide sx,
-    UnsignedWide sy,
-    UnsignedWide limit) noexcept {
-    const UnsignedWide lift_bound = sx * sx + sy * sy;
-    const UnsignedWide intermediate_factor = 2U * std::max(sx, sy);
-    const UnsignedWide determinant_factor = 6U * sx * sy;
-    return product_fits(lift_bound, intermediate_factor, limit) &&
-           product_fits(lift_bound, determinant_factor, limit);
-}
-
-}  // namespace
-
 void Triangulator::Impl::require_point_count(std::size_t point_count) {
     if (point_count > kIndexMask) {
         throw std::invalid_argument("point count exceeds internal index range");
@@ -93,57 +69,67 @@ detail::WorkerTeam* Triangulator::Impl::ensure_worker_team(
     return worker_team_.get();
 }
 
-PredicateWidth
-Triangulator::predicate_width_for_spans(
+namespace detail {
+namespace {
+
+template <typename UnsignedWide>
+bool product_fits(
+    UnsignedWide lift_bound,
+    UnsignedWide factor,
+    UnsignedWide limit) noexcept {
+    return factor == 0 || lift_bound <= limit / factor;
+}
+
+// Inner in-circle products and the completed determinant have different
+// worst cases for thin domains, so both bounds must fit.
+template <typename UnsignedWide>
+bool predicates_fit_limit(
+    UnsignedWide sx,
+    UnsignedWide sy,
+    UnsignedWide limit) noexcept {
+    const UnsignedWide lift_bound = sx * sx + sy * sy;
+    return product_fits(lift_bound, 2U * std::max(sx, sy), limit) &&
+           product_fits(lift_bound, 6U * sx * sy, limit);
+}
+
+}  // namespace
+
+PredicateWidth predicate_width_for_spans(
     std::uint64_t x_span,
     std::uint64_t y_span) noexcept {
-    if (x_span > std::numeric_limits<std::uint32_t>::max() ||
-        y_span > std::numeric_limits<std::uint32_t>::max()) {
-        return PredicateWidth::Unsupported;
-    }
-
 #if defined(__SIZEOF_INT128__)
     using UnsignedWide = __uint128_t;
+    constexpr std::uint64_t kMaxSpan = std::numeric_limits<std::uint32_t>::max();
+#else
+    using UnsignedWide = std::uint64_t;
+    constexpr std::uint64_t kMaxSpan = 65535U;
+#endif
+    if (x_span > kMaxSpan || y_span > kMaxSpan) {
+        return PredicateWidth::Unsupported;
+    }
     const UnsignedWide sx = x_span;
     const UnsignedWide sy = y_span;
     const UnsignedWide lift_bound = sx * sx + sy * sy;
-    const UnsignedWide orientation_bound = 2U * sx * sy;
-    // Inner incircle products and the completed determinant have different
-    // worst cases for thin domains, so both bounds must fit.
     const UnsignedWide signed64 =
         static_cast<UnsignedWide>(std::numeric_limits<std::int64_t>::max());
-
+    if (2U * sx * sy > signed64) {
+        return PredicateWidth::Unsupported;
+    }
     if (lift_bound <= std::numeric_limits<std::uint32_t>::max() &&
-        orientation_bound <= signed64 &&
         predicates_fit_limit(sx, sy, signed64)) {
         return PredicateWidth::Int64;
     }
-
-    constexpr UnsignedWide kSigned128Max =
-        (UnsignedWide{1} << 127U) - 1U;
+#if defined(__SIZEOF_INT128__)
+    constexpr UnsignedWide kSigned128Max = (UnsignedWide{1} << 127U) - 1U;
     if (lift_bound <= std::numeric_limits<std::uint64_t>::max() &&
-        orientation_bound <= signed64 &&
         predicates_fit_limit(sx, sy, kSigned128Max)) {
         return PredicateWidth::Int128;
-    }
-#else
-    if (x_span <= 65535U && y_span <= 65535U) {
-        const std::uint64_t lift_bound = x_span * x_span + y_span * y_span;
-        const std::uint64_t orientation_bound = 2U * x_span * y_span;
-        const std::uint64_t signed_limit =
-            static_cast<std::uint64_t>(
-                std::numeric_limits<std::int64_t>::max());
-        if (lift_bound <= std::numeric_limits<std::uint32_t>::max() &&
-            orientation_bound <= signed_limit &&
-            predicates_fit_limit(x_span, y_span, signed_limit)) {
-            return PredicateWidth::Int64;
-        }
     }
 #endif
     return PredicateWidth::Unsupported;
 }
 
-bool Triangulator::int64_wide_intermediates_for_spans(
+bool int64_wide_intermediates_for_spans(
     std::uint64_t x_span,
     std::uint64_t y_span) noexcept {
 #if defined(__SIZEOF_INT128__)
@@ -151,21 +137,20 @@ bool Triangulator::int64_wide_intermediates_for_spans(
         y_span > std::numeric_limits<std::uint32_t>::max()) {
         return false;
     }
-    using UnsignedWide = __uint128_t;
-    const UnsignedWide sx = x_span;
-    const UnsignedWide sy = y_span;
-    const UnsignedWide lift_bound = sx * sx + sy * sy;
-    const UnsignedWide factor = 2U * std::max(sx, sy);
-    const UnsignedWide limit =
-        static_cast<UnsignedWide>(
-            std::numeric_limits<std::int64_t>::max());
-    return product_fits(lift_bound, factor, limit);
+    const __uint128_t sx = x_span;
+    const __uint128_t sy = y_span;
+    return product_fits(
+        sx * sx + sy * sy,
+        2U * std::max(sx, sy),
+        static_cast<__uint128_t>(std::numeric_limits<std::int64_t>::max()));
 #else
     (void)x_span;
     (void)y_span;
     return false;
 #endif
 }
+
+}  // namespace detail
 
 void Triangulator::Impl::load_int_points(const std::vector<Point>& points) {
     points_.resize(points.size());
@@ -204,7 +189,7 @@ void Triangulator::Impl::update_bounds() {
 }
 
 PredicateWidth Triangulator::Impl::loaded_predicate_width() const {
-    return predicate_width_for_spans(
+    return detail::predicate_width_for_spans(
         static_cast<std::uint64_t>(std::int64_t{max_x_} - min_x_),
         static_cast<std::uint64_t>(std::int64_t{max_y_} - min_y_));
 }
@@ -369,7 +354,7 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
         predicate_width == PredicateWidth::Int128;
     int64_wide_intermediates_ =
         wide_predicates &&
-        int64_wide_intermediates_for_spans(
+        detail::int64_wide_intermediates_for_spans(
             static_cast<std::uint64_t>(x_span),
             static_cast<std::uint64_t>(y_span));
     const std::uint64_t maximum_span =
@@ -516,16 +501,11 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
         throw std::invalid_argument(
             "point count exceeds edge arena index range");
     }
-    std::size_t edge_capacity =
-        point_count * detail::EdgeArena::kDartsPerPoint;
-#if defined(DELAUNAY32_TEST_PARALLEL_EDGE_ARENA_DART_LIMIT)
-    // Match the physical allocation to the private test limit so sanitizer
-    // runs also detect a write past a partially filled final edge block.
-    edge_capacity = std::min(
-        edge_capacity,
-        static_cast<std::size_t>(
-            DELAUNAY32_TEST_PARALLEL_EDGE_ARENA_DART_LIMIT));
-#endif
+    // A lowered test limit also caps the physical allocation, so sanitizer
+    // runs detect a write past a partially filled final edge block.
+    const std::size_t edge_capacity = std::min(
+        point_count * detail::EdgeArena::kDartsPerPoint,
+        detail::EdgeArena::test_dart_limit);
     arena_.capacity_limit = edge_capacity;
     if (arena_.origin.size() < edge_capacity) {
         arena_.resize(edge_capacity);

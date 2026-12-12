@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "triangulator_impl.hpp"
+#include "predicates.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -1273,7 +1274,7 @@ std::vector<PolygonError> Triangulator::Impl::find_out_of_range_polygons()
                 std::minmax_element(values.begin(), values.end());
             return static_cast<std::uint64_t>(std::int64_t{*high} - *low);
         };
-        if (predicate_width_for_spans(span(xs), span(ys)) !=
+        if (detail::predicate_width_for_spans(span(xs), span(ys)) !=
             PredicateWidth::Unsupported) {
             continue;
         }

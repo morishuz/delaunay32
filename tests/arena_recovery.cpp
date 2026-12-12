@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+#include "edge_arena.hpp"
 #include "support.hpp"
 
 #include "delaunay32/delaunay.hpp"
@@ -192,37 +193,6 @@ void operator delete(void* memory, std::size_t) noexcept {
 
 int main() {
     try {
-#if defined(DELAUNAY32_TEST_PARALLEL_EDGE_ARENA_DART_LIMIT)
-        // The private variant starts below this input's required arena size,
-        // so the matching allocation occurs in make_edge()'s serial growth.
-        constexpr std::size_t limit =
-            DELAUNAY32_TEST_PARALLEL_EDGE_ARENA_DART_LIMIT;
-        const std::size_t growth_bytes = arena_allocation_bytes(limit * 2);
-        const auto points = delaunay32::benchmark_support::generate_points(
-            delaunay32::benchmark_support::Dataset::Uniform,
-            60000,
-            0xa110ca7eULL,
-            20000);
-        for (unsigned failed : {1U, 2U, 3U}) {
-            for (std::size_t retry_count : {17U, 60000U, 70000U}) {
-                const auto retry =
-                    delaunay32::benchmark_support::generate_points(
-                        delaunay32::benchmark_support::Dataset::Uniform,
-                        retry_count,
-                        0xa110ca7eULL,
-                        20000);
-                require_recovery(
-                    points,
-                    growth_bytes,
-                    failed,
-                    retry,
-                    false,
-                    "serial arena growth allocation " +
-                        std::to_string(failed) + " retry " +
-                        std::to_string(retry_count));
-            }
-        }
-#else
         const auto points = make_points(50);
         const std::size_t initial_bytes =
             arena_allocation_bytes(points.size() * 9);
@@ -265,7 +235,36 @@ int main() {
                     threads);
             }
         }
-#endif
+
+        // A limit below this input's required arena size moves the matching
+        // allocation into make_edge()'s serial growth.
+        constexpr std::size_t limit = 262145;
+        delaunay32::detail::EdgeArena::test_dart_limit = limit;
+        const std::size_t growth_bytes = arena_allocation_bytes(limit * 2);
+        const auto growth_points = delaunay32::benchmark_support::generate_points(
+            delaunay32::benchmark_support::Dataset::Uniform,
+            60000,
+            0xa110ca7eULL,
+            20000);
+        for (unsigned failed : {1U, 2U, 3U}) {
+            for (std::size_t retry_count : {17U, 60000U, 70000U}) {
+                const auto retry =
+                    delaunay32::benchmark_support::generate_points(
+                        delaunay32::benchmark_support::Dataset::Uniform,
+                        retry_count,
+                        0xa110ca7eULL,
+                        20000);
+                require_recovery(
+                    growth_points,
+                    growth_bytes,
+                    failed,
+                    retry,
+                    false,
+                    "serial arena growth allocation " +
+                        std::to_string(failed) + " retry " +
+                        std::to_string(retry_count));
+            }
+        }
         std::cout << "edge arena allocation recovery passed\n";
         return 0;
     } catch (const std::exception& error) {

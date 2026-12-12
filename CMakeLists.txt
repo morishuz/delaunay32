@@ -52,12 +52,14 @@ function(delaunay32_enable_warnings target)
     endif()
 endfunction()
 
-set(DELAUNAY32_LIBRARY_SOURCES
+add_library(
+    delaunay32
     src/constraints.cpp
     src/delaunay.cpp
     src/export.cpp
-    src/internal.hpp
     src/edge_arena.hpp
+    src/internal.hpp
+    src/predicates.hpp
     src/triangulator_impl.hpp
     src/polygon.cpp
     src/quantization.cpp
@@ -65,7 +67,6 @@ set(DELAUNAY32_LIBRARY_SOURCES
     src/topology.cpp
     src/worker_team.cpp
 )
-add_library(delaunay32 ${DELAUNAY32_LIBRARY_SOURCES})
 add_library(delaunay32::delaunay32 ALIAS delaunay32)
 target_compile_features(delaunay32 PUBLIC cxx_std_17)
 target_include_directories(delaunay32
@@ -98,83 +99,62 @@ if(DELAUNAY32_BUILD_EXTRAS)
     delaunay32_enable_warnings(delaunay32_extras)
 endif()
 
+function(delaunay32_add_program name source library)
+    add_executable(${name} ${source})
+    target_link_libraries(${name} PRIVATE ${library})
+    delaunay32_enable_warnings(${name})
+endfunction()
+
 if(DELAUNAY32_BUILD_EXAMPLES)
     if(NOT DELAUNAY32_BUILD_EXTRAS)
         message(FATAL_ERROR
             "DELAUNAY32_BUILD_EXAMPLES requires "
             "DELAUNAY32_BUILD_EXTRAS=ON")
     endif()
-    add_executable(
-        delaunay32_logo_polygon_example
-        examples/delaunay32_logo_polygon_example.cpp)
-    target_link_libraries(
-        delaunay32_logo_polygon_example PRIVATE delaunay32::extras)
+    foreach(example hello_mesh quantization constraints polygon logo_polygon)
+        delaunay32_add_program(
+            delaunay32_${example}_example
+            examples/delaunay32_${example}_example.cpp
+            delaunay32::extras)
+    endforeach()
     target_compile_definitions(
         delaunay32_logo_polygon_example
         PRIVATE
             DELAUNAY32_LOGO_INPUT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/examples/data/delaunay32_logo.json")
-    delaunay32_enable_warnings(delaunay32_logo_polygon_example)
-
-    add_executable(
-        delaunay32_hello_mesh_example
-        examples/delaunay32_hello_mesh_example.cpp)
-    target_link_libraries(
-        delaunay32_hello_mesh_example PRIVATE delaunay32::extras)
-    delaunay32_enable_warnings(delaunay32_hello_mesh_example)
-
-    add_executable(
-        delaunay32_quantization_example
-        examples/delaunay32_quantization_example.cpp)
-    target_link_libraries(
-        delaunay32_quantization_example PRIVATE delaunay32::extras)
-    delaunay32_enable_warnings(delaunay32_quantization_example)
-
-    add_executable(
-        delaunay32_constraints_example
-        examples/delaunay32_constraints_example.cpp)
-    target_link_libraries(
-        delaunay32_constraints_example PRIVATE delaunay32::extras)
-    delaunay32_enable_warnings(delaunay32_constraints_example)
-
-    add_executable(
-        delaunay32_polygon_example
-        examples/delaunay32_polygon_example.cpp)
-    target_link_libraries(
-        delaunay32_polygon_example PRIVATE delaunay32::extras)
-    delaunay32_enable_warnings(delaunay32_polygon_example)
 endif()
 
 if(DELAUNAY32_BUILD_BENCHMARKS)
-    add_executable(delaunay_benchmark benchmarks/benchmark.cpp)
-    target_link_libraries(
-        delaunay_benchmark
-        PRIVATE delaunay32::delaunay32)
-    delaunay32_enable_warnings(delaunay_benchmark)
+    delaunay32_add_program(
+        delaunay_benchmark benchmarks/benchmark.cpp delaunay32::delaunay32)
     if(DELAUNAY32_BUILD_EXTRAS)
-        add_executable(delaunay_workload_benchmark benchmarks/workloads.cpp)
-        target_link_libraries(delaunay_workload_benchmark PRIVATE delaunay32::extras)
-        delaunay32_enable_warnings(delaunay_workload_benchmark)
+        delaunay32_add_program(
+            delaunay_workload_benchmark
+            benchmarks/workloads.cpp
+            delaunay32::extras)
     endif()
 endif()
 
 if(DELAUNAY32_BUILD_TESTS)
     enable_testing()
-    add_executable(delaunay_tests tests/validation.cpp)
-    target_include_directories(
-        delaunay_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks)
-    target_link_libraries(
-        delaunay_tests
-        PRIVATE delaunay32::delaunay32)
-    delaunay32_enable_warnings(delaunay_tests)
-    add_test(NAME validation COMMAND delaunay_tests)
+    # Core tests share the benchmark data generators and may reach internal
+    # headers for implementation limits.
+    foreach(test validation stress_validation arena_recovery parallel_fallback)
+        delaunay32_add_program(
+            delaunay_${test}_tests tests/${test}.cpp delaunay32::delaunay32)
+        target_include_directories(
+            delaunay_${test}_tests
+            PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks
+                ${CMAKE_CURRENT_SOURCE_DIR}/src)
+        add_test(NAME ${test} COMMAND delaunay_${test}_tests)
+        set_tests_properties(${test} PROPERTIES TIMEOUT 300)
+    endforeach()
 
     if(DELAUNAY32_BUILD_EXTRAS)
-        add_executable(
+        delaunay32_add_program(
             delaunay_extras_tests
-            tests/extras_validation.cpp)
-        target_link_libraries(
-            delaunay_extras_tests PRIVATE delaunay32::extras)
-        delaunay32_enable_warnings(delaunay_extras_tests)
+            tests/extras_validation.cpp
+            delaunay32::extras)
         add_test(
             NAME extras_validation
             COMMAND delaunay_extras_tests
@@ -184,18 +164,13 @@ if(DELAUNAY32_BUILD_TESTS)
     endif()
 
     if(DELAUNAY32_BUILD_EXAMPLES)
-        add_test(
-            NAME example_hello_mesh
-            COMMAND delaunay32_hello_mesh_example)
-        add_test(
-            NAME example_quantization
-            COMMAND delaunay32_quantization_example)
-        add_test(
-            NAME example_constraints
-            COMMAND delaunay32_constraints_example)
-        add_test(
-            NAME example_polygon
-            COMMAND delaunay32_polygon_example)
+        foreach(example hello_mesh quantization constraints polygon)
+            add_test(
+                NAME example_${example}
+                COMMAND delaunay32_${example}_example)
+            set_tests_properties(
+                example_${example} PROPERTIES LABELS examples)
+        endforeach()
         add_test(
             NAME example_logo_polygon
             COMMAND
@@ -203,88 +178,8 @@ if(DELAUNAY32_BUILD_TESTS)
                 "${CMAKE_CURRENT_SOURCE_DIR}/examples/data/delaunay32_logo.json"
                 "${CMAKE_CURRENT_BINARY_DIR}/example-logo-polygon.svg")
         set_tests_properties(
-            example_hello_mesh
-            example_quantization
-            example_constraints
-            example_polygon
-            example_logo_polygon
-            PROPERTIES LABELS examples)
+            example_logo_polygon PROPERTIES LABELS examples)
     endif()
-
-    add_executable(
-        delaunay_stress_tests
-        tests/stress_validation.cpp)
-    target_include_directories(
-        delaunay_stress_tests
-        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks)
-    target_link_libraries(
-        delaunay_stress_tests PRIVATE delaunay32::delaunay32)
-    delaunay32_enable_warnings(delaunay_stress_tests)
-    add_test(NAME stress_validation COMMAND delaunay_stress_tests)
-    set_tests_properties(stress_validation PROPERTIES TIMEOUT 300)
-
-    add_executable(delaunay_arena_recovery_tests tests/arena_recovery.cpp)
-    target_include_directories(
-        delaunay_arena_recovery_tests
-        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks)
-    target_link_libraries(
-        delaunay_arena_recovery_tests PRIVATE delaunay32::delaunay32)
-    delaunay32_enable_warnings(delaunay_arena_recovery_tests)
-    add_test(NAME arena_allocation_recovery COMMAND delaunay_arena_recovery_tests)
-
-    # Compile a private variant that deterministically exhausts the fixed
-    # parallel edge arena. This verifies the serial recovery path without
-    # exposing test controls in the public API or relying on pathological data.
-    # The final block deliberately contains one dart, short of a complete edge.
-    set(DELAUNAY32_TEST_ARENA_DART_LIMIT 262145)
-    add_library(
-        delaunay32_limited_parallel_arena STATIC
-        ${DELAUNAY32_LIBRARY_SOURCES})
-    target_compile_features(
-        delaunay32_limited_parallel_arena PUBLIC cxx_std_17)
-    target_include_directories(
-        delaunay32_limited_parallel_arena
-        PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    target_link_libraries(
-        delaunay32_limited_parallel_arena PUBLIC Threads::Threads)
-    target_compile_definitions(
-        delaunay32_limited_parallel_arena
-        PRIVATE
-            DELAUNAY32_TEST_PARALLEL_EDGE_ARENA_DART_LIMIT=${DELAUNAY32_TEST_ARENA_DART_LIMIT})
-    delaunay32_enable_warnings(delaunay32_limited_parallel_arena)
-
-    add_executable(
-        delaunay_parallel_fallback_tests
-        tests/parallel_fallback.cpp)
-    target_include_directories(
-        delaunay_parallel_fallback_tests
-        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks)
-    target_link_libraries(
-        delaunay_parallel_fallback_tests
-        PRIVATE delaunay32_limited_parallel_arena)
-    delaunay32_enable_warnings(delaunay_parallel_fallback_tests)
-    add_test(
-        NAME parallel_arena_fallback
-        COMMAND delaunay_parallel_fallback_tests)
-    set_tests_properties(parallel_arena_fallback PROPERTIES TIMEOUT 300)
-
-    add_executable(
-        delaunay_arena_growth_recovery_tests tests/arena_recovery.cpp)
-    target_include_directories(
-        delaunay_arena_growth_recovery_tests
-        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks)
-    target_link_libraries(
-        delaunay_arena_growth_recovery_tests
-        PRIVATE delaunay32_limited_parallel_arena)
-    target_compile_definitions(
-        delaunay_arena_growth_recovery_tests
-        PRIVATE
-            DELAUNAY32_TEST_PARALLEL_EDGE_ARENA_DART_LIMIT=${DELAUNAY32_TEST_ARENA_DART_LIMIT})
-    delaunay32_enable_warnings(delaunay_arena_growth_recovery_tests)
-    add_test(
-        NAME arena_growth_recovery COMMAND delaunay_arena_growth_recovery_tests)
-    set_tests_properties(arena_growth_recovery PROPERTIES TIMEOUT 300)
-
 endif()
 
 set(DELAUNAY32_INSTALL_TARGETS delaunay32)

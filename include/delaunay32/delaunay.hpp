@@ -144,21 +144,12 @@ struct TriangulationResult {
 // worker threads are retained across problems. An instance is not concurrent.
 class Triangulator {
 public:
-    // Largest equal x/y spans certified by the conservative runtime bounds.
-    // Asymmetric inputs may support a larger span on one axis.
-    static constexpr std::int64_t kFastCoordinateSpan = 29609;
+    // Largest coordinate span on either axis that is always supported.
 #if defined(__SIZEOF_INT128__)
     static constexpr std::int64_t kMaxCoordinateSpan = 1940470527;
 #else
-    static constexpr std::int64_t kMaxCoordinateSpan = kFastCoordinateSpan;
+    static constexpr std::int64_t kMaxCoordinateSpan = 29609;
 #endif
-
-    static PredicateWidth predicate_width_for_spans(
-        std::uint64_t x_span,
-        std::uint64_t y_span) noexcept;
-    static bool int64_wide_intermediates_for_spans(
-        std::uint64_t x_span,
-        std::uint64_t y_span) noexcept;
 
     // Special members are out-of-line so implementation details stay private.
     Triangulator();

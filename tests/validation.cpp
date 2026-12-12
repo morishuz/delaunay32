@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+#include "predicates.hpp"
 #include "support.hpp"
 
 #include "delaunay32/delaunay.hpp"
@@ -692,7 +693,7 @@ void test_merged_hull_extrema() {
 
     // Separated rows/columns give tied extrema and collinear child hulls for
     // each split axis; the square grid exercises the parallel merge levels.
-    for (const auto dimensions :
+    for (const auto& dimensions :
          std::array<std::pair<std::int32_t, std::int32_t>, 3>{{
              {17, 3}, {3, 17}, {256, 256}}}) {
         std::vector<Point> points;
@@ -723,7 +724,7 @@ void test_predicate_selection() {
            PredicateWidth expected,
            const char* label) {
             require(
-                Triangulator::predicate_width_for_spans(x_span, y_span) ==
+                detail::predicate_width_for_spans(x_span, y_span) ==
                     expected,
                 std::string("predicate-width selector failed for ") + label);
         };
@@ -749,10 +750,10 @@ void test_predicate_selection() {
         PredicateWidth::Unsupported,
         "full int32 square");
     require(
-        Triangulator::int64_wide_intermediates_for_spans(100000, 100000),
+        detail::int64_wide_intermediates_for_spans(100000, 100000),
         "100k mixed-width selector failed");
     require(
-        !Triangulator::int64_wide_intermediates_for_spans(
+        !detail::int64_wide_intermediates_for_spans(
             1940470527, 1940470527),
         "large int128 selector unexpectedly chose int64 intermediates");
 #else
@@ -1291,7 +1292,7 @@ void test_wide_predicates() {
                 datasets[i], 10000, 0x9000ULL + i, 100000);
         const auto [x_span, y_span] = coordinate_spans(points);
         require(
-            Triangulator::predicate_width_for_spans(x_span, y_span) ==
+            detail::predicate_width_for_spans(x_span, y_span) ==
                 PredicateWidth::Int128,
             "wide-domain input did not select int128 predicates");
         const std::vector<Triangle> candidate =
@@ -1323,12 +1324,12 @@ void test_wide_predicates() {
     const std::vector<Triangle> strip_mesh =
         triangulate_points(serial, extreme_strip);
     require(
-        Triangulator::predicate_width_for_spans(
+        detail::predicate_width_for_spans(
             std::numeric_limits<std::uint32_t>::max(), 1) ==
             PredicateWidth::Int128,
         "full-width thin domain did not select int128 predicates");
     require(
-        !Triangulator::int64_wide_intermediates_for_spans(
+        !detail::int64_wide_intermediates_for_spans(
             std::numeric_limits<std::uint32_t>::max(), 1),
         "full-width thin domain selected mixed-width intermediates");
     require_valid_mesh(extreme_strip, strip_mesh, "full-width thin domain");
@@ -2031,7 +2032,7 @@ void test_polygon_vertex_contacts() {
                                           16*a.y + (b.y-a.y)*16*j/steps});
                     }
                 }
-                std::rotate(indices.begin(), indices.begin() + variant % indices.size(), indices.end());
+                std::rotate(indices.begin(), indices.begin() + static_cast<std::ptrdiff_t>(variant % indices.size()), indices.end());
                 if (variant & 1U) std::reverse(indices.begin(), indices.end());
                 if (variant & 2U) indices.push_back(indices.front());
                 if (r == 0) domain.outer_ring = indices;
@@ -2116,7 +2117,7 @@ void test_invalid_polygon_contacts() {
                 indices.push_back(static_cast<std::uint32_t>(points.size()));
                 points.push_back(p);
             }
-            std::rotate(indices.begin(), indices.begin()+variant%indices.size(), indices.end());
+            std::rotate(indices.begin(), indices.begin() + static_cast<std::ptrdiff_t>(variant % indices.size()), indices.end());
             if (variant & 1U) std::reverse(indices.begin(), indices.end());
             if (r == 0) domain.outer_ring = indices;
             else domain.holes.push_back(indices);

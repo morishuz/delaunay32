@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "triangulator_impl.hpp"
+#include "predicates.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -137,9 +138,9 @@ Triangulator::Impl::build_morton_range(
             const std::int64_t leaf_min_x = points_[first].x;
             const std::int64_t leaf_max_x = points_[last - 1].x;
             leaf_uses_int64 =
-                leaf_max_x - leaf_min_x <= kFastCoordinateSpan &&
+                leaf_max_x - leaf_min_x <= detail::kFastCoordinateSpan &&
                 static_cast<std::int64_t>(leaf_max_y) - leaf_min_y <=
-                    kFastCoordinateSpan;
+                    detail::kFastCoordinateSpan;
 
             for (std::size_t i = first; i < last; ++i) {
                 const std::uint64_t x = static_cast<std::uint64_t>(
