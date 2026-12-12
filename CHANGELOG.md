@@ -14,6 +14,10 @@ Notable changes to Delaunay32 are documented here. The project follows
 
 ### Changed
 
+- Validate rings with many long, overlapping edges in near n log n time
+  instead of quadratic time; a 200k-vertex spiky ring drops from 8.2 s to
+  well under a second.
+- Load points, compute bounds, and compute Morton keys in parallel.
 - Run serial and parallel sorting, export, and constraint setup through one
   code path.
 
