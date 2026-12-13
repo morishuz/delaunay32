@@ -161,7 +161,8 @@ std::size_t Triangulator::Impl::planned_threads(std::size_t point_count) const {
 
 void Triangulator::Impl::load_int_points(const std::vector<Point>& points) {
     points_.resize(points.size());
-    for_slices(points_.size(), [&](std::size_t first, std::size_t last) {
+    for_slices(points_.size(), [&](std::size_t first, std::size_t last,
+                                   std::size_t) {
         for (std::size_t i = first; i < last; ++i) {
             points_[i] = {
                 points[i].x, points[i].y, static_cast<std::uint32_t>(i), 0};

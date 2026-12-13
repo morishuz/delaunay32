@@ -78,12 +78,12 @@ void Triangulator::Impl::finish_full_export() {
                 arena_.ranges.size() * worker_index / worker_count;
             const std::size_t last_range =
                 arena_.ranges.size() * (worker_index + 1) / worker_count;
+            const std::uint32_t* const ranks = export_ranks();
             const auto for_each_face = [&](const auto& visit) {
                 for (std::size_t index = first_range;
                      index < last_range;
                      ++index) {
                     const EdgeRange range = arena_.ranges[index];
-                    const std::uint32_t* const ranks = export_ranks();
                     std::uint32_t second = 0;
                     std::uint32_t third = 0;
                     for (std::uint32_t start = range.first;
@@ -95,19 +95,15 @@ void Triangulator::Impl::finish_full_export() {
                     }
                 }
             };
-            const auto store = [&](std::size_t triangle, std::uint32_t a,
-                                   std::uint32_t b, std::uint32_t c) {
-                triangles_out_[triangle] = {a, b, c};
-            };
 
             std::size_t count = 0;
             if (worker_index == 0) {
                 triangles_out_.reserve(points_.size() * 2 / worker_count + 1);
                 for_each_face([&](std::uint32_t a, std::uint32_t b,
                                   std::uint32_t c) {
-                    triangles_out_.emplace_back();
-                    store(count++, a, b, c);
+                    triangles_out_.push_back({a, b, c});
                 });
+                count = triangles_out_.size();
             } else {
                 for_each_face([&](std::uint32_t, std::uint32_t,
                                   std::uint32_t) { ++count; });
@@ -130,7 +126,7 @@ void Triangulator::Impl::finish_full_export() {
                 std::size_t triangle = offsets[worker_index];
                 for_each_face([&](std::uint32_t a, std::uint32_t b,
                                   std::uint32_t c) {
-                    store(triangle++, a, b, c);
+                    triangles_out_[triangle++] = {a, b, c};
                 });
             }
             if (!barrier.wait()) {

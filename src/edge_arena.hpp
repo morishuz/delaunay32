@@ -37,12 +37,7 @@ struct EdgeArena {
         std::uint32_t end = 0;
         std::uint32_t range_first = 0;
         std::atomic<std::size_t>* block_counter = nullptr;
-        // Ranges in a deterministic order; parallel ranges each fill at most one
-    // block from its start.
-    std::vector<Range> ranges;
-    // Rank of each block's first dart when darts are numbered in range order;
-    // empty when that order is the address order.
-    std::vector<std::uint32_t> block_rank;
+        std::vector<Range> ranges;
     };
 
     std::vector<std::uint32_t> origin;

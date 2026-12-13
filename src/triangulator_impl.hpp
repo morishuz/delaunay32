@@ -7,8 +7,6 @@
 #include "internal.hpp"
 #include "polygon.hpp"
 
-#include <type_traits>
-
 namespace delaunay32 {
 
 // The public facade owns this state once per instance. Kernel methods operate
@@ -138,7 +136,7 @@ struct Triangulator::Impl {
     // Threads for a run over point_count points: one below the parallel
     // threshold, otherwise the configured or hardware count.
     std::size_t planned_threads(std::size_t point_count) const;
-    // Calls slice(first, last[, worker]) on contiguous slices of [0, count)
+    // Calls slice(first, last, worker) on contiguous slices of [0, count)
     // using planned_threads(count) workers.
     template <typename Slice>
     void for_slices(std::size_t count, const Slice& slice) {
@@ -147,12 +145,7 @@ struct Triangulator::Impl {
         run_workers(workers, [&](std::size_t worker) {
             const std::size_t first = count * worker / workers;
             const std::size_t last = count * (worker + 1) / workers;
-            if constexpr (std::is_invocable_v<
-                              Slice, std::size_t, std::size_t, std::size_t>) {
-                slice(first, last, worker);
-            } else {
-                slice(first, last);
-            }
+            slice(first, last, worker);
         });
     }
     // Workers for a pass over the edge ranges.

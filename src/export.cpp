@@ -31,7 +31,7 @@ void Triangulator::Impl::finish_triangle_export() {
     //   face walks -> worker 0 prefix sum/resize -> contiguous copies
     //
     // Contiguous range partitions keep the face order deterministic. A face is
-    // owned by its smallest dart index, so the scan never mutates shared state.
+    // owned by its lowest-ranked dart, so the scan never mutates shared state.
     const auto run = [&](std::size_t worker_index) {
         std::vector<Triangle>& buffer = worker_index == 0
                                             ? triangles_out_
@@ -43,9 +43,9 @@ void Triangulator::Impl::finish_triangle_export() {
                 arena_.ranges.size() * worker_index / worker_count;
             const std::size_t last_range =
                 arena_.ranges.size() * (worker_index + 1) / worker_count;
+            const std::uint32_t* const ranks = export_ranks();
             for (std::size_t index = first_range; index < last_range; ++index) {
                 const EdgeRange range = arena_.ranges[index];
-                const std::uint32_t* const ranks = export_ranks();
                 std::uint32_t second = 0;
                 std::uint32_t third = 0;
                 for (std::uint32_t start = range.first;

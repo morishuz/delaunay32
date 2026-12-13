@@ -486,7 +486,8 @@ void normalize_ring_winding(
     const std::size_t index = static_cast<std::size_t>(
         std::distance(ring.begin(), extreme));
     const std::size_t size = ring.size();
-    const std::int64_t winding = orient(sites, 
+    const std::int64_t winding = orient(
+        sites,
         ring[(index + size - 1) % size],
         ring[index],
         ring[(index + 1) % size]);
