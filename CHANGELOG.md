@@ -3,6 +3,19 @@
 Notable changes to Delaunay32 are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.9.2 - 2026-12-13
+
+A performance release with no API or behavior changes. Sampled points are
+identical to 0.9.1 for every seed.
+
+### Changed
+
+- Speed up polygon sampling. The samplers now index the boundary edges of each
+  domain once per call instead of scanning every edge for each candidate. At
+  100k points on a polygon with about 2,000 boundary edges, uniform and
+  jittered sampling drop from about 400 ms to 10 to 15 ms, and blue noise from
+  17 s to 0.7 s.
+
 ## 0.9.1 - 2026-12-13
 
 A maintenance release with no API or behavior changes. Output, including
