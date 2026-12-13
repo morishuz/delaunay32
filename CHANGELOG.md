@@ -3,6 +3,18 @@
 Notable changes to Delaunay32 are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.9.1 - 2026-12-13
+
+A maintenance release with no API or behavior changes. Output, including
+sampled points, is identical to 0.9.0, and performance is unchanged.
+
+### Changed
+
+- Remove duplicated code across the core, extras and tests: one in-circle
+  kernel, one face walk shared by both exporters, shared hull and geometry
+  helpers, and shared test helpers. The sources are about 250 lines shorter.
+- Format all C++ sources with the new `.clang-format`.
+
 ## 0.9.0 - 2026-12-13
 
 ### Migration
