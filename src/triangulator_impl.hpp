@@ -252,6 +252,9 @@ struct Triangulator::Impl {
     void seed_constraint_legalization(
         std::uint32_t edge,
         std::vector<std::uint32_t>& legalization_queue);
+    void queue_quadrilateral_sides(
+        std::uint32_t edge,
+        std::vector<std::uint32_t>& legalization_queue);
     std::uint32_t find_edge(
         std::uint32_t origin,
         std::uint32_t destination) const;

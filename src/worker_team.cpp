@@ -19,19 +19,16 @@ WorkerTeam::WorkerTeam(std::size_t thread_count)
                 [this, index] { worker_loop(index); });
         }
     } catch (...) {
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            stopping_ = true;
-        }
-        start_.notify_all();
-        for (std::thread& worker : workers_) {
-            worker.join();
-        }
+        stop();
         throw;
     }
 }
 
 WorkerTeam::~WorkerTeam() {
+    stop();
+}
+
+void WorkerTeam::stop() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         stopping_ = true;

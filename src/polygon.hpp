@@ -25,6 +25,10 @@ std::vector<Rings> validate_polygons(
     const std::vector<PolygonDomain>& polygons,
     std::vector<PolygonError>& errors);
 
+// The outer ring for ring 0, otherwise hole ring - 1.
+const std::vector<std::uint32_t>& listed_ring(
+    const PolygonDomain& polygon, std::uint32_t ring);
+
 // Reports polygons that alone span more than the exact predicate range.
 // Sites must still be in input order.
 std::vector<PolygonError> find_out_of_range_polygons(

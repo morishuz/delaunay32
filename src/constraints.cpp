@@ -12,13 +12,7 @@
 #include <vector>
 
 namespace delaunay32 {
-namespace {
-
-bool opposite_nonzero_signs(std::int64_t a, std::int64_t b) {
-    return (a > 0 && b < 0) || (a < 0 && b > 0);
-}
-
-}  // namespace
+using detail::opposite_signs;
 
 void Triangulator::Impl::build_constraint_indices(
     const std::vector<std::uint32_t>& representatives,
@@ -114,10 +108,8 @@ bool Triangulator::Impl::properly_intersects(
     std::uint32_t b) const {
     const std::uint32_t u = org(edge);
     const std::uint32_t v = dest(edge);
-    return opposite_nonzero_signs(
-               orient(a, b, u), orient(a, b, v)) &&
-           opposite_nonzero_signs(
-               orient(u, v, a), orient(u, v, b));
+    return opposite_signs(orient(a, b, u), orient(a, b, v)) &&
+           opposite_signs(orient(u, v, a), orient(u, v, b));
 }
 
 std::vector<std::uint32_t> Triangulator::Impl::crossed_edges(
@@ -284,14 +276,18 @@ void Triangulator::Impl::seed_constraint_legalization(
     // already legal, so the union of these neighborhoods is a complete Lawson
     // worklist after constraint recovery.
     queue_constraint_legalization(edge, legalization_queue);
+    queue_quadrilateral_sides(edge, legalization_queue);
+}
+
+void Triangulator::Impl::queue_quadrilateral_sides(
+    std::uint32_t edge,
+    std::vector<std::uint32_t>& legalization_queue) {
     const std::uint32_t left_next = lnext(edge);
-    const std::uint32_t left_previous = lnext(left_next);
     const std::uint32_t right_next = lnext(sym(edge));
-    const std::uint32_t right_previous = lnext(right_next);
     queue_constraint_legalization(left_next, legalization_queue);
-    queue_constraint_legalization(left_previous, legalization_queue);
+    queue_constraint_legalization(lnext(left_next), legalization_queue);
     queue_constraint_legalization(right_next, legalization_queue);
-    queue_constraint_legalization(right_previous, legalization_queue);
+    queue_constraint_legalization(lnext(right_next), legalization_queue);
 }
 
 void Triangulator::Impl::legalize_unconstrained_edges(
@@ -319,14 +315,7 @@ void Triangulator::Impl::legalize_unconstrained_edges(
         }
 
         flip_edge(edge);
-        const std::uint32_t left_next = lnext(edge);
-        const std::uint32_t left_previous = lnext(left_next);
-        const std::uint32_t right_next = lnext(sym(edge));
-        const std::uint32_t right_previous = lnext(right_next);
-        queue_constraint_legalization(left_next, legalization_queue);
-        queue_constraint_legalization(left_previous, legalization_queue);
-        queue_constraint_legalization(right_next, legalization_queue);
-        queue_constraint_legalization(right_previous, legalization_queue);
+        queue_quadrilateral_sides(edge, legalization_queue);
     }
 }
 

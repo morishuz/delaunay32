@@ -181,24 +181,25 @@ void Triangulator::Impl::update_bounds() {
         std::numeric_limits<std::int32_t>::max(),
         std::numeric_limits<std::int32_t>::min(),
     };
+    const auto include = [](Bounds& bounds, const Bounds& other) {
+        bounds.min_x = std::min(bounds.min_x, other.min_x);
+        bounds.max_x = std::max(bounds.max_x, other.max_x);
+        bounds.min_y = std::min(bounds.min_y, other.min_y);
+        bounds.max_y = std::max(bounds.max_y, other.max_y);
+    };
     std::vector<Bounds> partial(planned_threads(points_.size()), empty);
     for_slices(points_.size(), [&](std::size_t first, std::size_t last,
                                    std::size_t worker) {
         Bounds bounds = empty;
         for (std::size_t i = first; i < last; ++i) {
-            bounds.min_x = std::min(bounds.min_x, points_[i].x);
-            bounds.max_x = std::max(bounds.max_x, points_[i].x);
-            bounds.min_y = std::min(bounds.min_y, points_[i].y);
-            bounds.max_y = std::max(bounds.max_y, points_[i].y);
+            const Site& p = points_[i];
+            include(bounds, {p.x, p.x, p.y, p.y});
         }
         partial[worker] = bounds;
     });
     Bounds total = empty;
     for (const Bounds& bounds : partial) {
-        total.min_x = std::min(total.min_x, bounds.min_x);
-        total.max_x = std::max(total.max_x, bounds.max_x);
-        total.min_y = std::min(total.min_y, bounds.min_y);
-        total.max_y = std::max(total.max_y, bounds.max_y);
+        include(total, bounds);
     }
     if (points_.empty()) {
         total = {0, 0, 0, 0};
@@ -675,7 +676,7 @@ bool Triangulator::Impl::drop_skipped_points(
             const PolygonDomain& polygon = constraints_.polygons[p];
             for (std::uint32_t r = 0; r <= polygon.holes.size(); ++r) {
                 for (const std::uint32_t index :
-                     r == 0 ? polygon.outer_ring : polygon.holes[r - 1]) {
+                     detail::listed_ring(polygon, r)) {
                     if (index < dropped.size()) dropped[index] = mark;
                 }
             }

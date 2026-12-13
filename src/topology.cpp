@@ -701,12 +701,8 @@ bool Triangulator::Impl::can_flip(std::uint32_t edge) const {
         !left_face_opposite(sym(edge), right)) {
         return false;
     }
-    const std::int64_t origin_side =
-        orient(left, right, org(edge));
-    const std::int64_t destination_side =
-        orient(left, right, dest(edge));
-    return (origin_side > 0 && destination_side < 0) ||
-           (origin_side < 0 && destination_side > 0);
+    return detail::opposite_signs(
+        orient(left, right, org(edge)), orient(left, right, dest(edge)));
 }
 
 void Triangulator::Impl::flip_edge(std::uint32_t edge) {

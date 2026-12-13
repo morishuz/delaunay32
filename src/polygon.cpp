@@ -44,6 +44,13 @@ struct EdgeBounds {
         return min_x <= other.max_x && other.min_x <= max_x &&
                min_y <= other.max_y && other.min_y <= max_y;
     }
+
+    void include(const EdgeBounds& other) {
+        min_x = std::min(min_x, other.min_x);
+        max_x = std::max(max_x, other.max_x);
+        min_y = std::min(min_y, other.min_y);
+        max_y = std::max(max_y, other.max_y);
+    }
 };
 
 EdgeBounds edge_bounds(const Sites& sites, SiteIndex a, SiteIndex b) {
@@ -56,14 +63,9 @@ EdgeBounds edge_bounds(const Sites& sites, SiteIndex a, SiteIndex b) {
 }
 
 EdgeBounds ring_bounds(const Sites& sites, const Ring& ring) {
-    const auto& first = sites[ring.front()];
-    EdgeBounds bounds{first.x, first.x, first.y, first.y};
+    EdgeBounds bounds = edge_bounds(sites, ring.front(), ring.front());
     for (const SiteIndex index : ring) {
-        const auto& p = sites[index];
-        bounds.min_x = std::min(bounds.min_x, p.x);
-        bounds.max_x = std::max(bounds.max_x, p.x);
-        bounds.min_y = std::min(bounds.min_y, p.y);
-        bounds.max_y = std::max(bounds.max_y, p.y);
+        bounds.include(edge_bounds(sites, index, index));
     }
     return bounds;
 }
@@ -129,12 +131,8 @@ private:
         EdgeBounds bounds = edges_[first].bounds;
         std::size_t maximum_edge = edges_[first].index;
         for (std::size_t i = first + 1; i < last; ++i) {
-            const EdgeBounds& edge = edges_[i].bounds;
             maximum_edge = std::max(maximum_edge, edges_[i].index);
-            bounds.min_x = std::min(bounds.min_x, edge.min_x);
-            bounds.max_x = std::max(bounds.max_x, edge.max_x);
-            bounds.min_y = std::min(bounds.min_y, edge.min_y);
-            bounds.max_y = std::max(bounds.max_y, edge.max_y);
+            bounds.include(edges_[i].bounds);
         }
         const std::size_t node = nodes_.size();
         nodes_.push_back({bounds, first, last, 0, maximum_edge});
@@ -274,10 +272,6 @@ bool point_on_segment(
            p.y <= std::max(u.y, v.y);
 }
 
-bool opposite_signs(std::int64_t lhs, std::int64_t rhs) {
-    return (lhs > 0 && rhs < 0) || (lhs < 0 && rhs > 0);
-}
-
 bool segments_intersect_or_touch(
     const Sites& sites,
     SiteIndex a,
@@ -319,9 +313,7 @@ bool sweep_may_conflict(
         std::size_t index;
     };
     const auto before = [&](SiteIndex a, SiteIndex b) {
-        const Site& p = sites[a];
-        const Site& q = sites[b];
-        return p.x != q.x ? p.x < q.x : p.y < q.y;
+        return xy_less(sites[a], sites[b]);
     };
     std::vector<Segment> segments;
     segments.reserve(count);
@@ -479,9 +471,7 @@ void normalize_ring_winding(
     bool want_counterclockwise) {
     const auto extreme = std::min_element(
         ring.begin(), ring.end(), [&](SiteIndex lhs, SiteIndex rhs) {
-            const auto& a = sites[lhs];
-            const auto& b = sites[rhs];
-            return a.x != b.x ? a.x < b.x : a.y < b.y;
+            return xy_less(sites[lhs], sites[rhs]);
         });
     const std::size_t index = static_cast<std::size_t>(
         std::distance(ring.begin(), extreme));
@@ -853,9 +843,7 @@ std::optional<BoundaryConflict> find_interior_overlap(
         }
         if (count == 2 && ab_c == 0 && ab_d == 0) {
             const auto ahead = [&](SiteIndex from, SiteIndex to) {
-                return sites[from].x != sites[to].x
-                           ? sites[from].x < sites[to].x
-                           : sites[from].y < sites[to].y;
+                return xy_less(sites[from], sites[to]);
             };
             if (ahead(a, b) == ahead(c, d)) {
                 conflict = {i, j, true};
@@ -959,11 +947,6 @@ Point conflict_location(
             std::llround(u + t * (static_cast<double>(v) - u)));
     };
     return {along(sites[c].x, sites[d].x), along(sites[c].y, sites[d].y)};
-}
-
-const std::vector<std::uint32_t>& listed_ring(
-    const PolygonDomain& polygon, std::uint32_t ring) {
-    return ring == 0 ? polygon.outer_ring : polygon.holes[ring - 1];
 }
 
 
@@ -1282,6 +1265,11 @@ std::vector<Rings> Validator::prepare_polygon_domains(
 }
 
 }  // namespace
+
+const std::vector<std::uint32_t>& listed_ring(
+    const PolygonDomain& polygon, std::uint32_t ring) {
+    return ring == 0 ? polygon.outer_ring : polygon.holes[ring - 1];
+}
 
 std::vector<Rings> validate_polygons(
     const std::vector<Site>& sites,

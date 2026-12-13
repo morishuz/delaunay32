@@ -28,6 +28,15 @@ inline std::int64_t orient(const Site& a, const Site& b, const Site& c) {
            (std::int64_t{b.y} - a.y) * (std::int64_t{c.x} - a.x);
 }
 
+inline bool opposite_signs(std::int64_t a, std::int64_t b) {
+    return (a > 0 && b < 0) || (a < 0 && b > 0);
+}
+
+// Lexicographic order by x, then y.
+inline bool xy_less(const Site& a, const Site& b) {
+    return a.x != b.x ? a.x < b.x : a.y < b.y;
+}
+
 // Internal control-flow signal used to retry a valid triangulation through the
 // growable serial allocator. Keeping this distinct from allocation failures and
 // other runtime errors ensures that only fixed-arena exhaustion is recovered.
@@ -94,6 +103,7 @@ public:
         const std::function<void(std::size_t)>& operation);
 
 private:
+    void stop();
     void worker_loop(std::size_t index);
 
     const std::size_t thread_count_;
