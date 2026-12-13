@@ -423,27 +423,32 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
     // Equal coordinates share a Morton key. Keep the unique-input scan
     // write-free; SiteLessXY puts the lowest original index first, and only
     // the suffix after the first duplicate needs in-place compaction.
-    std::size_t duplicate_group = points_.size();
-    for (std::size_t first = 0; first < points_.size();) {
+    const auto group_end = [&](std::size_t first) {
         std::size_t last = first + 1;
         while (last < points_.size() &&
                morton_keys_[last] == morton_keys_[first]) {
             ++last;
         }
+        return last;
+    };
+    const auto sort_group = [&](std::size_t first, std::size_t last) {
+        std::sort(
+            points_.begin() + static_cast<std::ptrdiff_t>(first),
+            points_.begin() + static_cast<std::ptrdiff_t>(last),
+            SiteLessXY{});
+    };
+    std::size_t duplicate_group = points_.size();
+    for (std::size_t first = 0;
+         first < points_.size() && duplicate_group == points_.size();) {
+        const std::size_t last = group_end(first);
         if (last - first > 1) {
-            std::sort(
-                points_.begin() + static_cast<std::ptrdiff_t>(first),
-                points_.begin() + static_cast<std::ptrdiff_t>(last),
-                SiteLessXY{});
+            sort_group(first, last);
             for (std::size_t i = first + 1; i < last; ++i) {
                 if (points_[i - 1].x == points_[i].x &&
                     points_[i - 1].y == points_[i].y) {
                     duplicate_group = first;
                     break;
                 }
-            }
-            if (duplicate_group != points_.size()) {
-                break;
             }
         }
         first = last;
@@ -452,48 +457,31 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
     std::size_t unique_count = points_.size();
     if (duplicate_group != points_.size()) {
         unique_count = duplicate_group;
-        bool group_already_sorted = true;
-        for (std::size_t first = duplicate_group;
-             first < points_.size();) {
-            std::size_t last = first + 1;
-            while (last < points_.size() &&
-                   morton_keys_[last] == morton_keys_[first]) {
-                ++last;
-            }
-            if (!group_already_sorted && last - first > 1) {
-                std::sort(
-                    points_.begin() + static_cast<std::ptrdiff_t>(first),
-                    points_.begin() + static_cast<std::ptrdiff_t>(last),
-                    SiteLessXY{});
+        // The first group was sorted by the scan above.
+        for (std::size_t first = duplicate_group; first < points_.size();) {
+            const std::size_t last = group_end(first);
+            if (first != duplicate_group) {
+                sort_group(first, last);
             }
 
-            bool have_coordinate = false;
-            std::int32_t previous_x = 0;
-            std::int32_t previous_y = 0;
-            std::uint32_t representative = 0;
+            // The first site of a sorted group is retained; a later one
+            // repeats the last retained site or is new.
             const std::uint32_t key = morton_keys_[first];
             for (std::size_t i = first; i < last; ++i) {
                 const Site point = points_[i];
-                if (have_coordinate &&
-                    point.x == previous_x &&
-                    point.y == previous_y) {
-                    if (representatives != nullptr) {
-                        (*representatives)[point.original] = representative;
-                    }
-                    continue;
+                const bool repeat = i != first &&
+                                    point.x == points_[unique_count - 1].x &&
+                                    point.y == points_[unique_count - 1].y;
+                if (!repeat) {
+                    points_[unique_count] = point;
+                    morton_keys_[unique_count] = key;
+                    ++unique_count;
                 }
-                have_coordinate = true;
-                previous_x = point.x;
-                previous_y = point.y;
-                representative = point.original;
                 if (representatives != nullptr) {
-                    (*representatives)[point.original] = representative;
+                    (*representatives)[point.original] =
+                        points_[unique_count - 1].original;
                 }
-                points_[unique_count] = point;
-                morton_keys_[unique_count] = key;
-                ++unique_count;
             }
-            group_already_sorted = false;
             first = last;
         }
         points_.resize(unique_count);
