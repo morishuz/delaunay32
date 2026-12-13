@@ -141,7 +141,6 @@ The converted vector preserves the source length and index order. Its
 - [Quantization example](examples/delaunay32_quantization_example.cpp) — large nearby floats, conversion modes, reports, and rejection policies
 - [Logo example](examples/delaunay32_logo_polygon_example.cpp) — one batched multi-domain run
 - [Changelog](CHANGELOG.md) — release history and breaking changes
-- [Release process](docs/releasing.md) — maintainer checklist
 
 Run `./build/delaunay_benchmark --quick` for a short local performance run
 across uniform, clustered, and diagonal point distributions.
