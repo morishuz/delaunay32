@@ -53,6 +53,22 @@ DELAUNAY32_ALWAYS_INLINE bool in_circle_sign(
            0;
 }
 
+// Whether p is a more extreme end than q of a directional hull. The x hull
+// runs from least to greatest x, ties going to the lower y; the y hull runs
+// from least to greatest y, ties going to the greater x.
+bool more_extreme(
+    const detail::Site& p,
+    const detail::Site& q,
+    bool horizontal,
+    bool right) {
+    const std::int32_t p_axis = horizontal ? p.x : p.y;
+    const std::int32_t q_axis = horizontal ? q.x : q.y;
+    if (p_axis != q_axis) {
+        return right ? p_axis > q_axis : p_axis < q_axis;
+    }
+    return horizontal ? p.y < q.y : p.x > q.x;
+}
+
 }  // namespace
 
 // Keep topology and predicates in one translation unit so the recursive
@@ -360,28 +376,13 @@ Triangulator::Impl::merge_directional_hulls(
     const Site& b_left = points_[b_left_vertex];
     const Site& b_right = points_[b_right_vertex];
     HullEdges perpendicular = a;
-    if (horizontal) {
-        if (b_left.x < a_left.x ||
-            (b_left.x == a_left.x && b_left.y < a_left.y)) {
-            perpendicular.left_outer = b.left_outer;
-            left_vertex = b_left_vertex;
-        }
-        if (b_right.x > a_right.x ||
-            (b_right.x == a_right.x && b_right.y < a_right.y)) {
-            perpendicular.right_outer = b.right_outer;
-            right_vertex = b_right_vertex;
-        }
-    } else {
-        if (b_left.y < a_left.y ||
-            (b_left.y == a_left.y && b_left.x > a_left.x)) {
-            perpendicular.left_outer = b.left_outer;
-            left_vertex = b_left_vertex;
-        }
-        if (b_right.y > a_right.y ||
-            (b_right.y == a_right.y && b_right.x > a_right.x)) {
-            perpendicular.right_outer = b.right_outer;
-            right_vertex = b_right_vertex;
-        }
+    if (more_extreme(b_left, a_left, horizontal, false)) {
+        perpendicular.left_outer = b.left_outer;
+        left_vertex = b_left_vertex;
+    }
+    if (more_extreme(b_right, a_right, horizontal, true)) {
+        perpendicular.right_outer = b.right_outer;
+        right_vertex = b_right_vertex;
     }
 
     OuterBridges bridges;
@@ -602,63 +603,31 @@ Triangulator::Impl::build_parallel(
 Triangulator::Impl::DirectionalHulls
 Triangulator::Impl::scan_directional_hulls(
     std::uint32_t outer_seed) const {
-    DirectionalHulls result;
-    bool have_x_left = false;
-    bool have_x_right = false;
-    bool have_y_left = false;
-    bool have_y_right = false;
-    std::int32_t x_left_x = 0;
-    std::int32_t x_left_y = 0;
-    std::int32_t x_right_x = 0;
-    std::int32_t x_right_y = 0;
-    std::int32_t y_left_y = 0;
-    std::int32_t y_left_x = 0;
-    std::int32_t y_right_y = 0;
-    std::int32_t y_right_x = 0;
-
-    std::uint32_t outer = outer_seed;
-    do {
-        const std::uint32_t outer_origin = org(outer);
-        const std::uint32_t outer_destination = dest(outer);
-        const Site& origin = points_[outer_origin];
-        const Site& destination = points_[outer_destination];
-
-        if (!have_x_left ||
-            destination.x < x_left_x ||
-            (destination.x == x_left_x && destination.y < x_left_y)) {
-            have_x_left = true;
-            x_left_x = destination.x;
-            x_left_y = destination.y;
-            result.x.left_outer = sym(outer);
-        }
-        if (!have_x_right ||
-            origin.x > x_right_x ||
-            (origin.x == x_right_x && origin.y < x_right_y)) {
-            have_x_right = true;
-            x_right_x = origin.x;
-            x_right_y = origin.y;
-            result.x.right_outer = outer;
-        }
-
-        if (!have_y_left ||
-            destination.y < y_left_y ||
-            (destination.y == y_left_y && destination.x > y_left_x)) {
-            have_y_left = true;
-            y_left_y = destination.y;
-            y_left_x = destination.x;
-            result.y.left_outer = sym(outer);
-        }
-        if (!have_y_right ||
-            origin.y > y_right_y ||
-            (origin.y == y_right_y && origin.x > y_right_x)) {
-            have_y_right = true;
-            y_right_y = origin.y;
-            y_right_x = origin.x;
-            result.y.right_outer = outer;
-        }
-
-        outer = lnext(outer);
-    } while (outer != outer_seed);
+    // Start from the seed edge and keep only strictly more extreme ends, so
+    // ties go to the first edge visited.
+    DirectionalHulls result{
+        {sym(outer_seed), outer_seed}, {sym(outer_seed), outer_seed}};
+    const Site* x_left = &points_[dest(outer_seed)];
+    const Site* x_right = &points_[org(outer_seed)];
+    const Site* y_left = x_left;
+    const Site* y_right = x_right;
+    for (std::uint32_t outer = lnext(outer_seed); outer != outer_seed;
+         outer = lnext(outer)) {
+        const Site& origin = points_[org(outer)];
+        const Site& destination = points_[dest(outer)];
+        const auto keep = [](const Site& site, const Site*& best,
+                             std::uint32_t& end, std::uint32_t edge,
+                             bool horizontal, bool right) {
+            if (more_extreme(site, *best, horizontal, right)) {
+                best = &site;
+                end = edge;
+            }
+        };
+        keep(destination, x_left, result.x.left_outer, sym(outer), true, false);
+        keep(origin, x_right, result.x.right_outer, outer, true, true);
+        keep(destination, y_left, result.y.left_outer, sym(outer), false, false);
+        keep(origin, y_right, result.y.right_outer, outer, false, true);
+    }
     return result;
 }
 
