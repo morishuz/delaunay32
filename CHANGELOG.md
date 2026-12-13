@@ -3,7 +3,7 @@
 Notable changes to Delaunay32 are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
-## 0.9.0 - 2026-12-12
+## 0.9.0 - 2026-12-13
 
 ### Migration
 
@@ -22,8 +22,6 @@ Notable changes to Delaunay32 are documented here. The project follows
   instead of quadratic time; a 200k-vertex spiky ring drops from 8.2 s to
   well under a second.
 - Load points, compute bounds, and compute Morton keys in parallel.
-- Run serial and parallel sorting, export, and constraint setup through one
-  code path.
 
 ## 0.8.0 - 2026-12-12
 

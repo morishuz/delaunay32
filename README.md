@@ -154,5 +154,4 @@ output destruction and (for triangulation) `set_points()` are included.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Third-party dependency status is recorded in
-[THIRD_PARTY.md](THIRD_PARTY.md).
+MIT. See [LICENSE](LICENSE).
