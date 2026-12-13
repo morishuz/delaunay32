@@ -395,19 +395,12 @@ void Triangulator::Impl::recover_constraints(
     run_workers(worker_count, [&](std::size_t worker) {
         std::vector<std::pair<std::uint32_t, std::uint32_t>>& hits =
             endpoint_hits[worker];
-        const std::size_t first_range =
-            arena_.ranges.size() * worker / worker_count;
-        const std::size_t last_range =
-            arena_.ranges.size() * (worker + 1) / worker_count;
-        for (std::size_t index = first_range; index < last_range; ++index) {
-            const EdgeRange range = arena_.ranges[index];
-            for (std::uint32_t dart = range.first; dart < range.last; ++dart) {
-                const std::uint32_t origin = arena_.origin[dart];
-                if (origin != kDeletedEdge && endpoint_required[origin] != 0) {
-                    hits.emplace_back(origin, dart);
-                }
+        for_each_range_dart(worker, worker_count, [&](std::uint32_t dart) {
+            const std::uint32_t origin = arena_.origin[dart];
+            if (origin != kDeletedEdge && endpoint_required[origin] != 0) {
+                hits.emplace_back(origin, dart);
             }
-        }
+        });
     });
     for (const auto& hits : endpoint_hits) {
         for (const auto& hit : hits) {

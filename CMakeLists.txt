@@ -64,7 +64,6 @@ add_library(
     src/triangulator_impl.hpp
     src/polygon.cpp
     src/quantization.cpp
-    src/result.cpp
     src/topology.cpp
     src/worker_team.cpp
 )

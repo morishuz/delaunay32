@@ -307,6 +307,34 @@ struct Triangulator::Impl {
     const std::uint32_t* export_ranks() const {
         return arena_.block_rank.empty() ? nullptr : arena_.block_rank.data();
     }
+    // Calls visit(dart) for the darts of one worker's contiguous slice of
+    // the edge ranges.
+    template <typename Visit>
+    void for_each_range_dart(
+        std::size_t worker, std::size_t workers, const Visit& visit) const {
+        const std::size_t count = arena_.ranges.size();
+        const std::size_t last = count * (worker + 1) / workers;
+        for (std::size_t i = count * worker / workers; i < last; ++i) {
+            const EdgeRange range = arena_.ranges[i];
+            for (std::uint32_t dart = range.first; dart < range.last; ++dart) {
+                visit(dart);
+            }
+        }
+    }
+    // Calls visit(first, second, third) with the darts of each exported face
+    // owned by one worker's slice.
+    template <typename Visit>
+    void for_each_export_face(
+        std::size_t worker, std::size_t workers, const Visit& visit) const {
+        const std::uint32_t* const ranks = export_ranks();
+        for_each_range_dart(worker, workers, [&](std::uint32_t start) {
+            std::uint32_t second = 0;
+            std::uint32_t third = 0;
+            if (find_export_face(start, second, third, ranks)) {
+                visit(start, second, third);
+            }
+        });
+    }
 
     static std::uint32_t sym(std::uint32_t edge) { return edge ^ 1U; }
     std::uint32_t org(std::uint32_t edge) const { return arena_.origin[edge]; }
