@@ -19,8 +19,6 @@
 namespace delaunay32::extras {
 namespace {
 
-using SamplingScalar = detail::SamplingScalar;
-
 SamplingBounds empty_bounds() {
     return {
         std::numeric_limits<double>::infinity(),
@@ -213,44 +211,41 @@ struct RegionCandidate {
     std::size_t domain = 0;
 };
 
-SamplingScalar squared_distance(
+double squared_distance(
     const FloatPoint& first,
     const FloatPoint& second) {
-    const SamplingScalar dx =
-        static_cast<SamplingScalar>(first.x) - second.x;
-    const SamplingScalar dy =
-        static_cast<SamplingScalar>(first.y) - second.y;
+    const double dx = first.x - second.x;
+    const double dy = first.y - second.y;
     return dx * dx + dy * dy;
 }
 
-SamplingScalar squared_distance_to_segment(
+double squared_distance_to_segment(
     const FloatPoint& point,
     const FloatPoint& a,
     const FloatPoint& b) {
-    const SamplingScalar dx = static_cast<SamplingScalar>(b.x) - a.x;
-    const SamplingScalar dy = static_cast<SamplingScalar>(b.y) - a.y;
-    const SamplingScalar length_squared = dx * dx + dy * dy;
+    const double dx = b.x - a.x;
+    const double dy = b.y - a.y;
+    const double length_squared = dx * dx + dy * dy;
     if (length_squared == 0.0) {
         return squared_distance(point, a);
     }
-    const SamplingScalar projection = std::clamp(
-        ((static_cast<SamplingScalar>(point.x) - a.x) * dx +
-         (static_cast<SamplingScalar>(point.y) - a.y) * dy) /
+    const double projection = std::clamp(
+        ((point.x - a.x) * dx + (point.y - a.y) * dy) /
             length_squared,
         0.0,
         1.0);
-    const SamplingScalar nearest_x = a.x + projection * dx;
-    const SamplingScalar nearest_y = a.y + projection * dy;
-    const SamplingScalar point_dx = point.x - nearest_x;
-    const SamplingScalar point_dy = point.y - nearest_y;
+    const double nearest_x = a.x + projection * dx;
+    const double nearest_y = a.y + projection * dy;
+    const double point_dx = point.x - nearest_x;
+    const double point_dy = point.y - nearest_y;
     return point_dx * point_dx + point_dy * point_dy;
 }
 
-SamplingScalar polygon_boundary_distance_squared(
+double polygon_boundary_distance_squared(
     const FloatPoint& point,
     const PolygonDomain& domain,
     const std::vector<FloatPoint>& points) {
-    SamplingScalar minimum = std::numeric_limits<SamplingScalar>::max();
+    double minimum = std::numeric_limits<double>::max();
     const auto inspect_ring = [&](const std::vector<std::uint32_t>& ring) {
         for (std::size_t i = 0; i < ring.size(); ++i) {
             minimum = std::min(
@@ -265,14 +260,14 @@ SamplingScalar polygon_boundary_distance_squared(
     return minimum;
 }
 
-SamplingScalar bounds_boundary_distance_squared(
+double bounds_boundary_distance_squared(
     const FloatPoint& point,
     const SamplingBounds& bounds) {
-    const SamplingScalar distance = std::min({
-        static_cast<SamplingScalar>(point.x - bounds.min_x),
-        static_cast<SamplingScalar>(bounds.max_x - point.x),
-        static_cast<SamplingScalar>(point.y - bounds.min_y),
-        static_cast<SamplingScalar>(bounds.max_y - point.y),
+    const double distance = std::min({
+        point.x - bounds.min_x,
+        bounds.max_x - point.x,
+        point.y - bounds.min_y,
+        bounds.max_y - point.y,
     });
     return distance * distance;
 }
@@ -290,11 +285,11 @@ public:
             return;
         }
 
-        const SamplingScalar horizontal = std::ceil(std::sqrt(
-            static_cast<SamplingScalar>(point_count) * width / height));
+        const double horizontal = std::ceil(std::sqrt(
+            static_cast<double>(point_count) * width / height));
         const bool single_row =
             !std::isfinite(horizontal) ||
-            horizontal >= static_cast<SamplingScalar>(point_count);
+            horizontal >= static_cast<double>(point_count);
         x_cells_ = single_row
                        ? point_count
                        : std::max<std::size_t>(
@@ -327,10 +322,10 @@ public:
         heads_[index] = point_index;
     }
 
-    SamplingScalar nearest_distance_squared(
+    double nearest_distance_squared(
         const FloatPoint& candidate,
         const std::vector<FloatPoint>& accepted,
-        SamplingScalar upper_bound,
+        double upper_bound,
         std::size_t ignored_point =
             std::numeric_limits<std::size_t>::max()) const {
         if (accepted.size() <= (ignored_point < accepted.size() ? 1U : 0U) ||
@@ -436,7 +431,7 @@ private:
         std::size_t y,
         const FloatPoint& candidate,
         const std::vector<FloatPoint>& accepted,
-        SamplingScalar& minimum,
+        double& minimum,
         std::size_t ignored_point) const {
         std::size_t point = heads_[flat_index(x, y)];
         while (point != kNoPoint) {
@@ -452,29 +447,20 @@ private:
         const CellRing& cells,
         const FloatPoint& candidate,
         const std::vector<FloatPoint>& accepted,
-        SamplingScalar& minimum,
+        double& minimum,
         std::size_t ignored_point) const {
+        const auto visit = [&](std::size_t x, std::size_t y) {
+            inspect_cell(x, y, candidate, accepted, minimum, ignored_point);
+        };
         if (cells.has_bottom) {
             for (std::size_t x = cells.min_x; x <= cells.max_x; ++x) {
-                inspect_cell(
-                    x,
-                    cells.min_y,
-                    candidate,
-                    accepted,
-                    minimum,
-                    ignored_point);
+                visit(x, cells.min_y);
             }
         }
         if (cells.has_top &&
             (!cells.has_bottom || cells.max_y != cells.min_y)) {
             for (std::size_t x = cells.min_x; x <= cells.max_x; ++x) {
-                inspect_cell(
-                    x,
-                    cells.max_y,
-                    candidate,
-                    accepted,
-                    minimum,
-                    ignored_point);
+                visit(x, cells.max_y);
             }
         }
 
@@ -482,66 +468,50 @@ private:
             cells.min_y + (cells.has_bottom ? 1 : 0);
         const std::size_t end_y =
             cells.max_y + 1 - (cells.has_top ? 1 : 0);
-        if (first_y < end_y) {
-            if (cells.has_left) {
-                for (std::size_t y = first_y; y < end_y; ++y) {
-                    inspect_cell(
-                        cells.min_x,
-                        y,
-                        candidate,
-                        accepted,
-                        minimum,
-                        ignored_point);
-                }
+        if (cells.has_left) {
+            for (std::size_t y = first_y; y < end_y; ++y) {
+                visit(cells.min_x, y);
             }
-            if (cells.has_right &&
-                (!cells.has_left || cells.max_x != cells.min_x)) {
-                for (std::size_t y = first_y; y < end_y; ++y) {
-                    inspect_cell(
-                        cells.max_x,
-                        y,
-                        candidate,
-                        accepted,
-                        minimum,
-                        ignored_point);
-                }
+        }
+        if (cells.has_right &&
+            (!cells.has_left || cells.max_x != cells.min_x)) {
+            for (std::size_t y = first_y; y < end_y; ++y) {
+                visit(cells.max_x, y);
             }
         }
     }
 
-    SamplingScalar outside_distance_squared(
+    double outside_distance_squared(
         const CellRing& cells,
         const FloatPoint& candidate) const {
-        SamplingScalar distance = std::numeric_limits<SamplingScalar>::max();
+        double distance = std::numeric_limits<double>::max();
         if (cells.min_x != 0) {
             distance = std::min(
                 distance,
-                static_cast<SamplingScalar>(candidate.x) -
+                candidate.x -
                     (bounds_.min_x +
                      static_cast<double>(cells.min_x) * cell_width_));
         }
         if (cells.max_x + 1 != x_cells_) {
             distance = std::min(
                 distance,
-                static_cast<SamplingScalar>(
-                    (bounds_.min_x +
-                     static_cast<double>(cells.max_x + 1) * cell_width_) -
-                    candidate.x));
+                bounds_.min_x +
+                    static_cast<double>(cells.max_x + 1) * cell_width_ -
+                    candidate.x);
         }
         if (cells.min_y != 0) {
             distance = std::min(
                 distance,
-                static_cast<SamplingScalar>(candidate.y) -
+                candidate.y -
                     (bounds_.min_y +
                      static_cast<double>(cells.min_y) * cell_height_));
         }
         if (cells.max_y + 1 != y_cells_) {
             distance = std::min(
                 distance,
-                static_cast<SamplingScalar>(
-                    (bounds_.min_y +
-                     static_cast<double>(cells.max_y + 1) * cell_height_) -
-                    candidate.y));
+                bounds_.min_y +
+                    static_cast<double>(cells.max_y + 1) * cell_height_ -
+                    candidate.y);
         }
         return distance * distance;
     }
@@ -567,17 +537,17 @@ constexpr std::array<double, 4> kRemovalSeparationFactors = {
     1.0,
     0.0,
 };
-constexpr SamplingScalar kDensityIncrease = 1.002;
-constexpr SamplingScalar kDensityDecrease = 0.998;
-constexpr SamplingScalar kPi =
+constexpr double kDensityIncrease = 1.002;
+constexpr double kDensityDecrease = 0.998;
+constexpr double kPi =
     3.141592653589793238462643383279502884;
-constexpr SamplingScalar kSqrtThree =
+constexpr double kSqrtThree =
     1.732050807568877293527446341505872367;
 
-SamplingScalar ring_area_twice(
+double ring_area_twice(
     const std::vector<std::uint32_t>& ring,
     const std::vector<FloatPoint>& points) {
-    SamplingScalar area = 0.0;
+    double area = 0.0;
     // Translate before multiplying to avoid cancellation from large offsets.
     const FloatPoint& origin = points[ring.front()];
     for (std::size_t i = 0; i < ring.size(); ++i) {
@@ -589,12 +559,12 @@ SamplingScalar ring_area_twice(
     return std::abs(area);
 }
 
-SamplingScalar polygon_area(
+double polygon_area(
     const std::vector<FloatPoint>& points,
     const std::vector<PolygonDomain>& domains) {
-    SamplingScalar area_twice = 0.0;
+    double area_twice = 0.0;
     for (const PolygonDomain& domain : domains) {
-        SamplingScalar domain_area = ring_area_twice(domain.outer_ring, points);
+        double domain_area = ring_area_twice(domain.outer_ring, points);
         for (const std::vector<std::uint32_t>& hole : domain.holes) {
             domain_area -= ring_area_twice(hole, points);
         }
@@ -664,11 +634,11 @@ public:
                    : bounds_contain(bounds_, point);
     }
 
-    SamplingScalar area() const {
+    double area() const {
         if (is_polygon()) {
             return polygon_area(polygon_points_, domains_);
         }
-        return static_cast<SamplingScalar>(bounds_.max_x - bounds_.min_x) *
+        return (bounds_.max_x - bounds_.min_x) *
                (bounds_.max_y - bounds_.min_y);
     }
 
@@ -710,7 +680,7 @@ public:
             "could not sample a point inside the configured polygon domains");
     }
 
-    SamplingScalar boundary_distance_squared(
+    double boundary_distance_squared(
         const RegionCandidate& candidate) const {
         return is_polygon()
                    ? polygon_boundary_distance_squared(
@@ -737,11 +707,11 @@ FloatPoint choose_best_candidate(
     const NearestNeighborGrid& grid,
     const std::vector<FloatPoint>& accepted) {
     FloatPoint best;
-    SamplingScalar best_distance_squared = -1.0;
+    double best_distance_squared = -1.0;
     for (std::size_t sample = 0; sample < candidate_count; ++sample) {
         const RegionCandidate candidate =
             region.random_candidate(random, attempts_per_candidate);
-        const SamplingScalar minimum_distance_squared =
+        const double minimum_distance_squared =
             grid.nearest_distance_squared(
                 candidate.point,
                 accepted,
@@ -754,6 +724,32 @@ FloatPoint choose_best_candidate(
     return best;
 }
 
+// Appends best-candidate samples until `points` holds point_count.
+void add_best_candidates(
+    std::vector<FloatPoint>& points,
+    std::size_t point_count,
+    std::size_t candidate_count,
+    std::size_t attempts_per_candidate,
+    const SamplingRegionView& region,
+    std::mt19937_64& random) {
+    points.reserve(point_count);
+    NearestNeighborGrid grid(region.bounds(), point_count);
+    for (const FloatPoint& point : points) {
+        grid.insert(point);
+    }
+    while (points.size() < point_count) {
+        const FloatPoint best = choose_best_candidate(
+            random,
+            candidate_count,
+            attempts_per_candidate,
+            region,
+            grid,
+            points);
+        points.push_back(best);
+        grid.insert(best);
+    }
+}
+
 std::vector<FloatPoint> trim_crowded_points(
     std::vector<FloatPoint> points,
     std::size_t point_count,
@@ -764,7 +760,7 @@ std::vector<FloatPoint> trim_crowded_points(
     }
 
     struct Score {
-        SamplingScalar nearest_distance_squared = 0.0;
+        double nearest_distance_squared = 0.0;
         std::size_t point = 0;
     };
 
@@ -779,7 +775,7 @@ std::vector<FloatPoint> trim_crowded_points(
             grid.nearest_distance_squared(
                 points[point],
                 points,
-                std::numeric_limits<SamplingScalar>::max(),
+                std::numeric_limits<double>::max(),
                 point),
             point,
         });
@@ -801,9 +797,8 @@ std::vector<FloatPoint> trim_crowded_points(
     std::vector<std::size_t> removals;
     removals.reserve(removal_count);
     for (const double factor : kRemovalSeparationFactors) {
-        const SamplingScalar separation =
-            static_cast<SamplingScalar>(factor) * nominal_spacing;
-        const SamplingScalar separation_squared = separation * separation;
+        const double separation = factor * nominal_spacing;
+        const double separation_squared = separation * separation;
         for (const Score& score : scores) {
             if (removed[score.point]) {
                 continue;
@@ -852,22 +847,9 @@ std::vector<FloatPoint> fill_sample_gaps(
     }
 
     std::mt19937_64 random(seed ^ kGapSeedMix);
-    NearestNeighborGrid grid(region.bounds(), point_count);
-    for (const FloatPoint& point : points) {
-        grid.insert(point);
-    }
-
-    while (points.size() < point_count) {
-        const FloatPoint best = choose_best_candidate(
-            random,
-            kGapCandidates,
-            attempts_per_candidate,
-            region,
-            grid,
-            points);
-        points.push_back(best);
-        grid.insert(best);
-    }
+    add_best_candidates(
+        points, point_count, kGapCandidates, attempts_per_candidate, region,
+        random);
     return points;
 }
 
@@ -895,29 +877,27 @@ struct LatticeAttempt {
 
 LatticeAttempt generate_lattice_attempt(
     const SamplingRegionView& region,
-    SamplingScalar region_area,
+    double region_area,
     std::size_t target_count,
-    SamplingScalar target_density,
+    double target_density,
     double jitter,
     std::uint64_t seed,
     std::size_t remaining_candidates) {
-    const SamplingScalar spacing_value = std::sqrt(
+    const double spacing_value = std::sqrt(
         2.0 * region_area / (kSqrtThree * target_density));
-    if (!std::isfinite(spacing_value) || spacing_value <= 0.0 ||
-        spacing_value > std::numeric_limits<double>::max()) {
+    if (!std::isfinite(spacing_value) || spacing_value <= 0.0) {
         throw_candidate_limit_error();
     }
 
     LatticeAttempt attempt;
-    attempt.spacing = static_cast<double>(spacing_value);
-    const double row_spacing =
-        static_cast<double>(0.5 * kSqrtThree) * attempt.spacing;
+    attempt.spacing = spacing_value;
+    const double row_spacing = 0.5 * kSqrtThree * attempt.spacing;
     const double jitter_radius = 0.5 * jitter * attempt.spacing;
 
     std::mt19937_64 random(seed);
     std::uniform_real_distribution<double> unit(0.0, 1.0);
     std::uniform_real_distribution<double> signed_unit(-1.0, 1.0);
-    const double angle = unit(random) * static_cast<double>(kPi / 3.0);
+    const double angle = unit(random) * (kPi / 3.0);
     const double cosine = std::cos(angle);
     const double sine = std::sin(angle);
     const double phase_x = unit(random) * attempt.spacing;
@@ -937,11 +917,11 @@ LatticeAttempt generate_lattice_attempt(
     const double first_y =
         std::floor((-vertical_extent - phase_y) / row_spacing) * row_spacing +
         phase_y;
-    const SamplingScalar row_count_value = std::floor(
-        (static_cast<SamplingScalar>(vertical_extent) - first_y) /
+    const double row_count_value = std::floor(
+        (vertical_extent - first_y) /
         row_spacing) + 1.0;
     if (!std::isfinite(row_count_value) || row_count_value <= 0.0 ||
-        row_count_value > static_cast<SamplingScalar>(remaining_candidates)) {
+        row_count_value > static_cast<double>(remaining_candidates)) {
         throw_candidate_limit_error();
     }
     const std::size_t row_count = static_cast<std::size_t>(row_count_value);
@@ -962,13 +942,13 @@ LatticeAttempt generate_lattice_attempt(
                 attempt.spacing) *
                 attempt.spacing +
             phase_x + row_offset;
-        const SamplingScalar column_count_value = std::floor(
-            (static_cast<SamplingScalar>(horizontal_extent) - first_x) /
+        const double column_count_value = std::floor(
+            (horizontal_extent - first_x) /
             attempt.spacing) + 1.0;
         if (!std::isfinite(column_count_value) ||
             column_count_value <= 0.0 ||
             column_count_value >
-                static_cast<SamplingScalar>(remaining_candidates -
+                static_cast<double>(remaining_candidates -
                                          attempt.candidates_examined)) {
             throw_candidate_limit_error();
         }
@@ -1044,14 +1024,14 @@ std::optional<std::vector<FloatPoint>> reconcile_sample_count(
     return std::nullopt;
 }
 
-SamplingScalar adjusted_density(
-    SamplingScalar current_density,
+double adjusted_density(
+    double current_density,
     std::size_t observed_count,
     std::size_t target_count) {
-    const SamplingScalar observed =
-        std::max(1.0, static_cast<SamplingScalar>(observed_count));
-    const SamplingScalar correction =
-        static_cast<SamplingScalar>(target_count) / observed;
+    const double observed =
+        std::max(1.0, static_cast<double>(observed_count));
+    const double correction =
+        static_cast<double>(target_count) / observed;
     if (observed_count < target_count) {
         return std::max(
             current_density * kDensityIncrease,
@@ -1064,11 +1044,11 @@ SamplingScalar adjusted_density(
 
 std::vector<FloatPoint> generate_jittered_samples(
     const SamplingRegionView& region,
-    SamplingScalar region_area,
+    double region_area,
     const JitteredGridSamplingOptions& options,
     std::size_t maximum_candidates) {
-    SamplingScalar target_density =
-        static_cast<SamplingScalar>(options.point_count);
+    double target_density =
+        static_cast<double>(options.point_count);
     std::size_t candidates_examined = 0;
     std::optional<LatticeAttempt> best_surplus;
 
@@ -1114,7 +1094,7 @@ std::vector<FloatPoint> generate_jittered_samples(
         target_density = adjusted_density(
             target_density, generated_count, options.point_count);
         if (!std::isfinite(target_density) || target_density <= 0.0 ||
-            target_density > static_cast<SamplingScalar>(maximum_candidates)) {
+            target_density > static_cast<double>(maximum_candidates)) {
             throw_candidate_limit_error();
         }
     }
@@ -1207,19 +1187,9 @@ std::vector<FloatPoint> PointSampler::generate_blue_noise(
         bounds_, polygon_points_, domains_, domain_bounds_);
     std::mt19937_64 random(options.seed);
     std::vector<FloatPoint> generated;
-    generated.reserve(options.point_count);
-    NearestNeighborGrid sample_grid(bounds_, options.point_count);
-    while (generated.size() < options.point_count) {
-        const FloatPoint best = choose_best_candidate(
-            random,
-            options.candidates_per_point,
-            options.attempts_per_candidate,
-            region,
-            sample_grid,
-            generated);
-        generated.push_back(best);
-        sample_grid.insert(best);
-    }
+    add_best_candidates(
+        generated, options.point_count, options.candidates_per_point,
+        options.attempts_per_candidate, region, random);
     return generated;
 }
 
@@ -1245,7 +1215,7 @@ std::vector<FloatPoint> PointSampler::generate_jittered_grid(
         "jittered-grid candidate limit overflows size_t");
     const SamplingRegionView region(
         bounds_, polygon_points_, domains_, domain_bounds_);
-    const SamplingScalar region_area = region.area();
+    const double region_area = region.area();
     if (!std::isfinite(region_area) || region_area <= 0.0) {
         throw std::runtime_error(
             "could not sample a point inside the configured polygon domains");

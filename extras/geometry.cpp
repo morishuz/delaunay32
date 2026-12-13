@@ -14,8 +14,6 @@
 namespace delaunay32::extras {
 namespace {
 
-using SamplingScalar = detail::SamplingScalar;
-
 struct SignedMagnitude {
     bool negative = false;
     std::uint64_t magnitude = 0;
@@ -47,15 +45,11 @@ int orient(const Point& a, const Point& b, const Point& point) {
     return lhs.negative ? -magnitude_order : magnitude_order;
 }
 
-SamplingScalar orient(
+double orient(
     const FloatPoint& a,
     const FloatPoint& b,
     const FloatPoint& point) {
-    return
-        (static_cast<SamplingScalar>(b.x) - a.x) *
-            (static_cast<SamplingScalar>(point.y) - a.y) -
-        (static_cast<SamplingScalar>(b.y) - a.y) *
-            (static_cast<SamplingScalar>(point.x) - a.x);
+    return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
 }
 
 // Share traversal, but retain exact integer and binary64 predicate overloads.
