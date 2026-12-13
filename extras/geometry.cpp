@@ -61,6 +61,23 @@ bool point_on_segment(const PointType& point, const PointType& a,
            point.y >= std::min(a.y, b.y) && point.y <= std::max(a.y, b.y);
 }
 
+template <typename PointType>
+detail::RingEdgeHit classify_edge(const PointType& point, const PointType& a,
+                                  const PointType& b) {
+    if (point_on_segment(point, a, b)) {
+        return detail::RingEdgeHit::boundary;
+    }
+    if ((a.y > point.y) != (b.y > point.y)) {
+        const auto side = orient(a, b, point);
+        const bool crosses_to_right =
+            (b.y > a.y && side > 0) || (b.y < a.y && side < 0);
+        if (crosses_to_right) {
+            return detail::RingEdgeHit::crossing;
+        }
+    }
+    return detail::RingEdgeHit::none;
+}
+
 enum class RingLocation {
     outside,
     inside,
@@ -89,16 +106,12 @@ RingLocation locate_in_ring(const PointType& point,
     for (std::size_t i = 0; i < ring.size(); ++i) {
         const PointType& a = points[ring[i]];
         const PointType& b = points[ring[(i + 1) % ring.size()]];
-        if (point_on_segment(point, a, b)) {
+        const detail::RingEdgeHit hit = classify_edge(point, a, b);
+        if (hit == detail::RingEdgeHit::boundary) {
             return RingLocation::boundary;
         }
-        if ((a.y > point.y) != (b.y > point.y)) {
-            const auto side = orient(a, b, point);
-            const bool crosses_to_right =
-                (b.y > a.y && side > 0) || (b.y < a.y && side < 0);
-            if (crosses_to_right) {
-                inside = !inside;
-            }
+        if (hit == detail::RingEdgeHit::crossing) {
+            inside = !inside;
         }
     }
     return inside ? RingLocation::inside : RingLocation::outside;
@@ -151,6 +164,11 @@ bool point_is_strictly_inside_domain_unchecked(
     const FloatPoint& point, const PolygonDomain& domain,
     const std::vector<FloatPoint>& points) {
     return inside_domain(point, domain, points);
+}
+
+RingEdgeHit classify_ring_edge(const FloatPoint& point, const FloatPoint& a,
+                               const FloatPoint& b) {
+    return classify_edge(point, a, b);
 }
 
 }  // namespace detail

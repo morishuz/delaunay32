@@ -825,6 +825,80 @@ void validate_colored_triangles() {
            "SVG four-color triangle palette did not render");
 }
 
+// A comb of tall teeth (edges spanning the whole height) above a slab with a
+// grid of square and triangular holes, plus a separate island domain. The
+// samplers index boundary edges internally; every sample must still pass the
+// reference point-in-domain test. Zero jitter puts lattice sites on the same
+// integer grid as the boundary, exercising vertex and edge ties.
+void validate_indexed_polygon_sampling() {
+    std::vector<delaunay32::FloatPoint> points;
+    std::vector<delaunay32::PolygonDomain> domains(2);
+    auto add = [&](double x, double y) {
+        points.push_back({x, y});
+        return static_cast<std::uint32_t>(points.size() - 1);
+    };
+    auto& comb = domains[0];
+    comb.outer_ring.push_back(add(0.0, 0.0));
+    comb.outer_ring.push_back(add(960.0, 0.0));
+    for (int tooth = 23; tooth >= 0; --tooth) {
+        const double left = 40.0 * tooth;
+        comb.outer_ring.push_back(add(left + 40.0, 1000.0));
+        comb.outer_ring.push_back(add(left + 20.0, 200.0));
+    }
+    comb.outer_ring.back() = add(0.0, 1000.0);
+    for (int row = 0; row < 4; ++row) {
+        for (int column = 0; column < 23; ++column) {
+            const double x = 20.0 + 40.0 * column;
+            const double y = 20.0 + 40.0 * row;
+            if ((row + column) % 2 == 0) {
+                comb.holes.push_back({add(x, y), add(x, y + 20.0),
+                                      add(x + 20.0, y + 20.0),
+                                      add(x + 20.0, y)});
+            } else {
+                comb.holes.push_back(
+                    {add(x, y), add(x + 10.0, y + 20.0), add(x + 20.0, y)});
+            }
+        }
+    }
+    domains[1].outer_ring = {add(1000.0, 0.0), add(1100.0, 0.0),
+                             add(1100.0, 300.0), add(1000.0, 300.0)};
+
+    delaunay32::extras::PointSampler sampler;
+    sampler.set_polygon_interiors(points, domains);
+    const auto inside_some_domain = [&](const delaunay32::FloatPoint& point) {
+        return std::any_of(domains.begin(), domains.end(), [&](const auto& d) {
+            return delaunay32::extras::point_is_strictly_inside_domain(point, d,
+                                                                       points);
+        });
+    };
+    const auto check = [&](const std::vector<delaunay32::FloatPoint>& samples,
+                           std::size_t count, const char* message) {
+        expect(samples.size() == count, message);
+        for (const delaunay32::FloatPoint& point : samples) {
+            expect(inside_some_domain(point), message);
+        }
+    };
+
+    delaunay32::extras::UniformSamplingOptions uniform;
+    uniform.point_count = 4000;
+    check(sampler.generate_uniform(uniform), uniform.point_count,
+          "indexed uniform sample outside the comb domains");
+
+    delaunay32::extras::BlueNoiseSamplingOptions blue;
+    blue.point_count = 1500;
+    blue.candidates_per_point = 8;
+    check(sampler.generate_blue_noise(blue), blue.point_count,
+          "indexed blue-noise sample outside the comb domains");
+
+    for (const double jitter : {0.0, 0.75}) {
+        delaunay32::extras::JitteredGridSamplingOptions jittered;
+        jittered.point_count = 3000;
+        jittered.jitter = jitter;
+        check(sampler.generate_jittered_grid(jittered), jittered.point_count,
+              "indexed jittered sample outside the comb domains");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -837,6 +911,7 @@ int main(int argc, char** argv) {
         validate_sampling();
         validate_sampling_numerical_limits();
         validate_disconnected_sampling();
+        validate_indexed_polygon_sampling();
         validate_geometry_and_svg_overloads();
         validate_extreme_domain_query();
         Geometry geometry = make_geometry();

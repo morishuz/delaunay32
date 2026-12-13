@@ -160,20 +160,6 @@ bool bounds_contain(const SamplingBounds& bounds, const FloatPoint& point) {
            point.y >= bounds.min_y && point.y <= bounds.max_y;
 }
 
-std::size_t find_containing_domain(
-    const FloatPoint& candidate, const std::vector<FloatPoint>& points,
-    const std::vector<PolygonDomain>& domains,
-    const std::vector<SamplingBounds>& domain_bounds) {
-    for (std::size_t domain = 0; domain < domains.size(); ++domain) {
-        if (bounds_contain(domain_bounds[domain], candidate) &&
-            detail::point_is_strictly_inside_domain_unchecked(
-                candidate, domains[domain], points)) {
-            return domain;
-        }
-    }
-    return domains.size();
-}
-
 std::vector<FloatPoint> distinct_corners(const SamplingBounds& bounds) {
     const std::array<FloatPoint, 4> candidates = {{
         {bounds.min_x, bounds.min_y},
@@ -222,21 +208,307 @@ double squared_distance_to_segment(const FloatPoint& point, const FloatPoint& a,
     return point_dx * point_dx + point_dy * point_dy;
 }
 
-double polygon_boundary_distance_squared(
-    const FloatPoint& point, const PolygonDomain& domain,
-    const std::vector<FloatPoint>& points) {
-    double minimum = std::numeric_limits<double>::max();
-    const auto inspect_ring = [&](const std::vector<std::uint32_t>& ring) {
-        for (std::size_t i = 0; i < ring.size(); ++i) {
-            minimum =
-                std::min(minimum, squared_distance_to_segment(
-                                      point, points[ring[i]],
-                                      points[ring[(i + 1) % ring.size()]]));
-        }
-    };
-    for_each_ring(domain, inspect_ring);
-    return minimum;
+// Floor of (value - origin) * scale, clamped to [0, count). Subtraction and
+// multiplication by a positive constant are monotone under rounding, so a
+// value inside [low, high] always maps to a cell inside [cell(low),
+// cell(high)]. The indexes below rely on that to skip edges exactly.
+std::size_t clamped_cell(double value, double origin, double scale,
+                         std::size_t count) {
+    const double cell = std::floor((value - origin) * scale);
+    if (!(cell > 0.0)) {
+        return 0;
+    }
+    if (cell >= static_cast<double>(count - 1)) {
+        return count - 1;
+    }
+    return static_cast<std::size_t>(cell);
 }
+
+struct IndexedEdge {
+    FloatPoint a;
+    FloatPoint b;
+    std::uint32_t ring = 0;
+};
+
+// Compressed lists of edges per cell, built in two counting passes.
+class EdgeBuckets {
+public:
+    template <typename CellRange>
+    void build(const std::vector<IndexedEdge>& edges, std::size_t cell_count,
+               const CellRange& cells_of) {
+        offsets_.assign(cell_count + 1, 0);
+        for (const IndexedEdge& edge : edges) {
+            cells_of(edge, [&](std::size_t cell) { ++offsets_[cell + 1]; });
+        }
+        for (std::size_t cell = 0; cell < cell_count; ++cell) {
+            offsets_[cell + 1] += offsets_[cell];
+        }
+        entries_.resize(offsets_.back());
+        std::vector<std::size_t> next(offsets_.begin(), offsets_.end() - 1);
+        for (const IndexedEdge& edge : edges) {
+            cells_of(edge,
+                     [&](std::size_t cell) { entries_[next[cell]++] = edge; });
+        }
+    }
+
+    const IndexedEdge* begin(std::size_t cell) const {
+        return entries_.data() + offsets_[cell];
+    }
+    const IndexedEdge* end(std::size_t cell) const {
+        return entries_.data() + offsets_[cell + 1];
+    }
+
+private:
+    std::vector<std::size_t> offsets_;
+    std::vector<IndexedEdge> entries_;
+};
+
+// Accelerates the two per-candidate polygon queries made by the samplers.
+// Both return exactly what the linear scans over every ring edge return: the
+// containment test visits every edge whose y-range contains the query, and the
+// distance query visits every edge that could be nearer than the best found.
+class DomainIndex {
+public:
+    DomainIndex(const PolygonDomain& domain,
+                const std::vector<FloatPoint>& points,
+                const SamplingBounds& bounds)
+        : bounds_(bounds), ring_count_(1 + domain.holes.size()) {
+        std::vector<IndexedEdge> edges;
+        std::uint32_t ring_index = 0;
+        for_each_ring(domain, [&](const std::vector<std::uint32_t>& ring) {
+            for (std::size_t i = 0; i < ring.size(); ++i) {
+                edges.push_back({points[ring[i]],
+                                 points[ring[(i + 1) % ring.size()]],
+                                 ring_index});
+            }
+            ++ring_index;
+        });
+        ring_parity_.assign(ring_count_, 0);
+        build_bands(edges);
+        build_grid(edges);
+    }
+
+    bool contains(const FloatPoint& point) const {
+        const std::size_t band =
+            clamped_cell(point.y, bounds_.min_y, band_scale_, band_count_);
+        touched_rings_.clear();
+        bool on_boundary = false;
+        for (const IndexedEdge* edge = bands_.begin(band);
+             edge != bands_.end(band); ++edge) {
+            const detail::RingEdgeHit hit =
+                detail::classify_ring_edge(point, edge->a, edge->b);
+            if (hit == detail::RingEdgeHit::boundary) {
+                on_boundary = true;
+                break;
+            }
+            if (hit == detail::RingEdgeHit::crossing) {
+                if (ring_parity_[edge->ring] == 0) {
+                    touched_rings_.push_back(edge->ring);
+                }
+                ring_parity_[edge->ring] ^= 1U;
+            }
+        }
+        // Strictly inside the outer ring and strictly outside every hole.
+        bool inside = !on_boundary && ring_parity_[0] != 0;
+        for (const std::uint32_t ring : touched_rings_) {
+            if (ring != 0 && ring_parity_[ring] != 0) {
+                inside = false;
+            }
+        }
+        for (const std::uint32_t ring : touched_rings_) {
+            ring_parity_[ring] = 0;
+        }
+        return inside;
+    }
+
+    double boundary_distance_squared(const FloatPoint& point) const {
+        const std::size_t center_x =
+            clamped_cell(point.x, bounds_.min_x, cell_scale_x_, columns_);
+        const std::size_t center_y =
+            clamped_cell(point.y, bounds_.min_y, cell_scale_y_, rows_);
+        double minimum = std::numeric_limits<double>::max();
+        const std::size_t ring_limit = std::max(columns_, rows_);
+        for (std::size_t ring = 0; ring < ring_limit; ++ring) {
+            const std::size_t min_x = center_x - std::min(center_x, ring);
+            const std::size_t max_x = std::min(columns_ - 1, center_x + ring);
+            const std::size_t min_y = center_y - std::min(center_y, ring);
+            const std::size_t max_y = std::min(rows_ - 1, center_y + ring);
+            const auto visit = [&](std::size_t x, std::size_t y) {
+                const std::size_t cell = y * columns_ + x;
+                for (const IndexedEdge* edge = grid_.begin(cell);
+                     edge != grid_.end(cell); ++edge) {
+                    minimum = std::min(minimum, squared_distance_to_segment(
+                                                    point, edge->a, edge->b));
+                }
+            };
+            // Visit only the cells on the perimeter of this square ring.
+            for (std::size_t y = min_y; y <= max_y; ++y) {
+                if (y + ring == center_y || y == center_y + ring) {
+                    for (std::size_t x = min_x; x <= max_x; ++x) {
+                        visit(x, y);
+                    }
+                    continue;
+                }
+                if (center_x >= ring) {
+                    visit(center_x - ring, y);
+                }
+                if (ring > 0 && center_x + ring < columns_) {
+                    visit(center_x + ring, y);
+                }
+            }
+            // Every unvisited edge lies wholly outside the visited block of
+            // cells. Stop once the block's nearest open side is farther than
+            // the best edge, with a margin for rounding in the cell geometry.
+            double gap = std::numeric_limits<double>::infinity();
+            if (min_x > 0) {
+                gap = std::min(
+                    gap, point.x - (bounds_.min_x +
+                                    static_cast<double>(min_x) * cell_width_));
+            }
+            if (max_x + 1 < columns_) {
+                gap = std::min(
+                    gap, bounds_.min_x +
+                             static_cast<double>(max_x + 1) * cell_width_ -
+                             point.x);
+            }
+            if (min_y > 0) {
+                gap = std::min(
+                    gap, point.y - (bounds_.min_y +
+                                    static_cast<double>(min_y) * cell_height_));
+            }
+            if (max_y + 1 < rows_) {
+                gap = std::min(
+                    gap, bounds_.min_y +
+                             static_cast<double>(max_y + 1) * cell_height_ -
+                             point.y);
+            }
+            if (gap == std::numeric_limits<double>::infinity()) {
+                break;  // The block covers the whole grid.
+            }
+            gap -= rounding_margin_;
+            if (gap > 0.0 && gap * gap > minimum) {
+                break;
+            }
+        }
+        return minimum;
+    }
+
+private:
+    void build_bands(const std::vector<IndexedEdge>& edges) {
+        const double height = bounds_.max_y - bounds_.min_y;
+        const std::size_t edge_count = std::max<std::size_t>(1, edges.size());
+        band_count_ = height > 0.0 ? edge_count : 1;
+        // Tall edges are listed in every band they span; coarsen the bands
+        // until the lists stay within a small multiple of the edge count.
+        for (;;) {
+            band_scale_ =
+                height > 0.0 ? static_cast<double>(band_count_) / height : 0.0;
+            std::size_t entries = 0;
+            for (const IndexedEdge& edge : edges) {
+                entries += band_of(std::max(edge.a.y, edge.b.y)) -
+                           band_of(std::min(edge.a.y, edge.b.y)) + 1;
+            }
+            if (band_count_ == 1 || entries <= 8 * edge_count + 64) {
+                break;
+            }
+            band_count_ /= 2;
+        }
+        bands_.build(
+            edges, band_count_, [&](const IndexedEdge& edge, auto add) {
+                const std::size_t last = band_of(std::max(edge.a.y, edge.b.y));
+                for (std::size_t band = band_of(std::min(edge.a.y, edge.b.y));
+                     band <= last; ++band) {
+                    add(band);
+                }
+            });
+    }
+
+    void build_grid(const std::vector<IndexedEdge>& edges) {
+        const double width = bounds_.max_x - bounds_.min_x;
+        const double height = bounds_.max_y - bounds_.min_y;
+        rounding_margin_ =
+            1e-9 * (std::abs(bounds_.min_x) + std::abs(bounds_.max_x) +
+                    std::abs(bounds_.min_y) + std::abs(bounds_.max_y) + width +
+                    height);
+        const double cells =
+            static_cast<double>(std::max<std::size_t>(1, edges.size()));
+        const double aspect =
+            width > 0.0 && height > 0.0 ? width / height : 1.0;
+        std::size_t columns = width > 0.0 ? static_cast<std::size_t>(std::max(
+                                                1.0, std::sqrt(cells * aspect)))
+                                          : 1;
+        std::size_t rows = height > 0.0 ? static_cast<std::size_t>(std::max(
+                                              1.0, std::sqrt(cells / aspect)))
+                                        : 1;
+        for (;;) {
+            set_grid_size(columns, rows, width, height);
+            std::size_t entries = 0;
+            for (const IndexedEdge& edge : edges) {
+                const auto [x0, x1, y0, y1] = cell_box(edge);
+                entries += (x1 - x0 + 1) * (y1 - y0 + 1);
+            }
+            if ((columns == 1 && rows == 1) ||
+                entries <= 8 * edges.size() + 64) {
+                break;
+            }
+            columns = std::max<std::size_t>(1, columns / 2);
+            rows = std::max<std::size_t>(1, rows / 2);
+        }
+        grid_.build(edges, columns_ * rows_,
+                    [&](const IndexedEdge& edge, auto add) {
+                        const auto [x0, x1, y0, y1] = cell_box(edge);
+                        for (std::size_t y = y0; y <= y1; ++y) {
+                            for (std::size_t x = x0; x <= x1; ++x) {
+                                add(y * columns_ + x);
+                            }
+                        }
+                    });
+    }
+
+    void set_grid_size(std::size_t columns, std::size_t rows, double width,
+                       double height) {
+        columns_ = columns;
+        rows_ = rows;
+        cell_width_ = width > 0.0 ? width / static_cast<double>(columns) : 0.0;
+        cell_height_ = height > 0.0 ? height / static_cast<double>(rows) : 0.0;
+        cell_scale_x_ =
+            width > 0.0 ? static_cast<double>(columns) / width : 0.0;
+        cell_scale_y_ = height > 0.0 ? static_cast<double>(rows) / height : 0.0;
+    }
+
+    std::array<std::size_t, 4> cell_box(const IndexedEdge& edge) const {
+        return {
+            clamped_cell(std::min(edge.a.x, edge.b.x), bounds_.min_x,
+                         cell_scale_x_, columns_),
+            clamped_cell(std::max(edge.a.x, edge.b.x), bounds_.min_x,
+                         cell_scale_x_, columns_),
+            clamped_cell(std::min(edge.a.y, edge.b.y), bounds_.min_y,
+                         cell_scale_y_, rows_),
+            clamped_cell(std::max(edge.a.y, edge.b.y), bounds_.min_y,
+                         cell_scale_y_, rows_),
+        };
+    }
+
+    std::size_t band_of(double y) const {
+        return clamped_cell(y, bounds_.min_y, band_scale_, band_count_);
+    }
+
+    SamplingBounds bounds_;
+    std::size_t ring_count_ = 1;
+    std::size_t band_count_ = 1;
+    double band_scale_ = 0.0;
+    EdgeBuckets bands_;
+    std::size_t columns_ = 1;
+    std::size_t rows_ = 1;
+    double cell_width_ = 0.0;
+    double cell_height_ = 0.0;
+    double cell_scale_x_ = 0.0;
+    double cell_scale_y_ = 0.0;
+    double rounding_margin_ = 0.0;
+    EdgeBuckets grid_;
+    mutable std::vector<std::uint8_t> ring_parity_;
+    mutable std::vector<std::uint32_t> touched_rings_;
+};
 
 double bounds_boundary_distance_squared(const FloatPoint& point,
                                         const SamplingBounds& bounds) {
@@ -526,6 +798,11 @@ public:
           polygon_points_(polygon_points),
           domains_(domains),
           domain_bounds_(domain_bounds) {
+        indexes_.reserve(domains_.size());
+        for (std::size_t domain = 0; domain < domains_.size(); ++domain) {
+            indexes_.emplace_back(domains_[domain], polygon_points_,
+                                  domain_bounds_[domain]);
+        }
         if (domains_.size() <= 1) {
             return;
         }
@@ -570,10 +847,8 @@ public:
     bool is_polygon() const { return !domains_.empty(); }
 
     bool contains(const FloatPoint& point) const {
-        return is_polygon()
-                   ? find_containing_domain(point, polygon_points_, domains_,
-                                            domain_bounds_) != domains_.size()
-                   : bounds_contain(bounds_, point);
+        return is_polygon() ? containing_domain(point) != domains_.size()
+                            : bounds_contain(bounds_, point);
     }
 
     double area() const {
@@ -612,8 +887,7 @@ public:
                     continue;
                 }
             }
-            const std::size_t domain = find_containing_domain(
-                point, polygon_points_, domains_, domain_bounds_);
+            const std::size_t domain = containing_domain(point);
             if (domain != domains_.size()) {
                 return {point, domain};
             }
@@ -624,10 +898,21 @@ public:
 
     double boundary_distance_squared(const RegionCandidate& candidate) const {
         return is_polygon()
-                   ? polygon_boundary_distance_squared(
-                         candidate.point, domains_[candidate.domain],
-                         polygon_points_)
+                   ? indexes_[candidate.domain].boundary_distance_squared(
+                         candidate.point)
                    : bounds_boundary_distance_squared(candidate.point, bounds_);
+    }
+
+    // The first domain, in input order, whose interior strictly contains the
+    // point, or domains_.size() when none does.
+    std::size_t containing_domain(const FloatPoint& point) const {
+        for (std::size_t domain = 0; domain < domains_.size(); ++domain) {
+            if (bounds_contain(domain_bounds_[domain], point) &&
+                indexes_[domain].contains(point)) {
+                return domain;
+            }
+        }
+        return domains_.size();
     }
 
 private:
@@ -635,6 +920,7 @@ private:
     const std::vector<FloatPoint>& polygon_points_;
     const std::vector<PolygonDomain>& domains_;
     const std::vector<SamplingBounds>& domain_bounds_;
+    std::vector<DomainIndex> indexes_;
     bool sample_domain_bounds_ = false;
     mutable std::discrete_distribution<std::size_t> domain_distribution_;
 };
