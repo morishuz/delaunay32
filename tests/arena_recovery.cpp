@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "edge_arena.hpp"
-#include "support.hpp"
+#include "test_support.hpp"
 
 #include "delaunay32/delaunay.hpp"
 
@@ -17,6 +17,8 @@
 #include <vector>
 
 namespace {
+
+using delaunay32::test_support::require;
 
 std::atomic<std::size_t> failure_bytes{0};
 std::atomic<unsigned> allocations_remaining{0};
@@ -37,12 +39,6 @@ bool fail_allocation(std::size_t bytes) noexcept {
     }
     failure_bytes.store(0, std::memory_order_relaxed);
     return true;
-}
-
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
 }
 
 template <typename Element>

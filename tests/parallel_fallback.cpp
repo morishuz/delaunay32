@@ -2,7 +2,7 @@
 
 #include "edge_arena.hpp"
 #include "predicates.hpp"
-#include "support.hpp"
+#include "test_support.hpp"
 
 #include "delaunay32/delaunay.hpp"
 
@@ -15,29 +15,7 @@
 
 namespace {
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
-
-void configure(
-    delaunay32::Triangulator& triangulator,
-    std::size_t thread_count,
-    delaunay32::ResultDetail detail =
-        delaunay32::ResultDetail::Triangles) {
-    delaunay32::TriangulationOptions options;
-    options.thread_count = thread_count;
-    options.result_detail = detail;
-    triangulator.set_options(options);
-}
-
-std::vector<delaunay32::Triangle> triangulate(
-    delaunay32::Triangulator& triangulator,
-    const std::vector<delaunay32::Point>& points) {
-    triangulator.set_points(points);
-    return triangulator.triangulate().triangles;
-}
+using namespace delaunay32::test_support;
 
 void require_fallback_matches(
     const std::vector<delaunay32::Point>& points,
@@ -47,7 +25,7 @@ void require_fallback_matches(
 
     delaunay32::Triangulator serial;
     configure(serial, 1);
-    const std::vector<Triangle> expected = triangulate(serial, points);
+    const std::vector<Triangle> expected = triangulate_points(serial, points);
 
     // main() caps the parallel arena so that it is large enough to build
     // substantial partial topology but too small to finish this input. Its final block has only one dart; an edge needs two, so
@@ -57,7 +35,7 @@ void require_fallback_matches(
     delaunay32::Triangulator parallel_with_fallback;
     configure(parallel_with_fallback, 2);
     const std::vector<Triangle> candidate =
-        triangulate(parallel_with_fallback, points);
+        triangulate_points(parallel_with_fallback, points);
     require(
         support::meshes_equal(expected, candidate),
         label + ": serial fallback produced a different triangle set");
@@ -69,7 +47,7 @@ void require_fallback_matches(
             validation_error);
 
     const std::vector<Triangle> repeated =
-        triangulate(parallel_with_fallback, points);
+        triangulate_points(parallel_with_fallback, points);
     require(
         support::meshes_equal(expected, repeated),
         label + ": reused triangulator produced a different fallback mesh");

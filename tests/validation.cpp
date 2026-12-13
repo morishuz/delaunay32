@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "predicates.hpp"
-#include "support.hpp"
+#include "test_support.hpp"
 
 #include "delaunay32/delaunay.hpp"
 #include "delaunay32/quantization.hpp"
@@ -27,43 +27,12 @@ namespace delaunay32 {
 namespace {
 
 using benchmark_support::Dataset;
-
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
-
-void configure(
-    Triangulator& triangulator,
-    std::size_t thread_count,
-    ResultDetail detail = ResultDetail::Triangles) {
-    TriangulationOptions options;
-    options.thread_count = thread_count;
-    options.result_detail = detail;
-    triangulator.set_options(options);
-}
+using namespace test_support;
 
 void configure_strict(Triangulator& triangulator) {
     TriangulationOptions options;
     options.strict_polygons = true;
     triangulator.set_options(options);
-}
-
-std::vector<Triangle> triangulate_points(
-    Triangulator& triangulator,
-    const std::vector<Point>& points) {
-    triangulator.set_points(points);
-    return triangulator.triangulate().triangles;
-}
-
-TriangulationResult triangulate_full(
-    Triangulator& triangulator,
-    const std::vector<Point>& points,
-    std::size_t thread_count = 1) {
-    configure(triangulator, thread_count, ResultDetail::Full);
-    triangulator.set_points(points);
-    return triangulator.triangulate();
 }
 
 std::vector<Triangle> triangulate_constrained(
@@ -112,46 +81,6 @@ QuantizedTriangulationResult quantize_and_triangulate_full(
     static_cast<TriangulationResult&>(result) = triangulator.triangulate();
     result.quantization = quantized.report;
     return result;
-}
-
-template <typename Operation>
-void require_invalid(Operation&& operation, const char* label) {
-    try {
-        operation();
-    } catch (const std::invalid_argument&) {
-        return;
-    }
-    throw std::runtime_error(
-        std::string("expected invalid_argument for ") + label);
-}
-
-template <typename Operation>
-void require_logic(Operation&& operation, const char* label) {
-    try {
-        operation();
-    } catch (const std::logic_error&) {
-        return;
-    }
-    throw std::runtime_error(
-        std::string("expected logic_error for ") + label);
-}
-
-void require_valid_mesh(
-    const std::vector<Point>& points,
-    const std::vector<Triangle>& triangles,
-    const char* label) {
-    std::string error;
-    require(
-        benchmark_support::validate_mesh(points, triangles, error),
-        std::string(label) + ": " + error);
-    for (const Triangle& triangle : triangles) {
-        require(
-            benchmark_support::orient(
-                points[triangle.i0],
-                points[triangle.i1],
-                points[triangle.i2]) > 0,
-            std::string(label) + ": output triangle is not counterclockwise");
-    }
 }
 
 void test_mesh_validator_rejects_incomplete_mesh() {
@@ -2617,10 +2546,10 @@ void test_stateful_api_lifecycle() {
         {0, 0}, {10, 0}, {10, 10}, {0, 10}, {5, 5}, {5, 5},
     };
     Triangulator triangulator;
-    require_logic(
+    require_throws<std::logic_error>(
         [&] { triangulator.triangulate(); },
         "triangulation without points");
-    require_logic(
+    require_throws<std::logic_error>(
         [&] { triangulator.set_constraints({{0, 1}}); },
         "constraints without points");
 
@@ -2635,10 +2564,10 @@ void test_stateful_api_lifecycle() {
     require(
         !first.halfedges.empty() && first.representatives.size() == 6,
         "full result detail was not produced");
-    require_logic(
+    require_throws<std::logic_error>(
         [&] { triangulator.triangulate(); },
         "repeated triangulation of a consumed problem");
-    require_logic(
+    require_throws<std::logic_error>(
         [&] { triangulator.set_polygons({}); },
         "geometry mutation after a consumed run");
 
@@ -2683,11 +2612,11 @@ void test_stateful_api_lifecycle() {
     // Moving transfers the implementation and its configured problem. Both
     // sources must remain safe to reset, including changing options first.
     for (Triangulator* source : {&pending_move, &pending_assignment}) {
-        require_logic([&] { source->triangulate(); },
+        require_throws<std::logic_error>([&] { source->triangulate(); },
                       "moved-from instance retained a configured problem");
-        require_logic([&] { source->set_constraints({{0, 1}}); },
+        require_throws<std::logic_error>([&] { source->set_constraints({{0, 1}}); },
                       "moved-from instance accepted constraints without points");
-        require_logic([&] { source->set_polygons({}); },
+        require_throws<std::logic_error>([&] { source->set_polygons({}); },
                       "moved-from instance accepted polygons without points");
         configure(*source, 1, ResultDetail::Full);
         source->set_points(points);
@@ -3151,7 +3080,7 @@ void test_invalid_batched_domains() {
         triangulator.set_points(points);
         triangulator.set_polygons(std::move(domains));
         require_invalid([&] { triangulator.triangulate(); }, label);
-        require_logic(
+        require_throws<std::logic_error>(
             [&] { triangulator.triangulate(); },
             "retry after invalid batched domain");
     };

@@ -55,34 +55,12 @@ void expect(bool condition, const char* message) {
     }
 }
 
-template <typename Function>
-void expect_invalid_argument(Function function, const char* message) {
+template <typename Exception, typename Function>
+void expect_throws(Function function, const char* message) {
     bool rejected = false;
     try {
         function();
-    } catch (const std::invalid_argument&) {
-        rejected = true;
-    }
-    expect(rejected, message);
-}
-
-template <typename Function>
-void expect_logic_error(Function function, const char* message) {
-    bool rejected = false;
-    try {
-        function();
-    } catch (const std::logic_error&) {
-        rejected = true;
-    }
-    expect(rejected, message);
-}
-
-template <typename Function>
-void expect_runtime_error(Function function, const char* message) {
-    bool rejected = false;
-    try {
-        function();
-    } catch (const std::runtime_error&) {
+    } catch (const Exception&) {
         rejected = true;
     }
     expect(rejected, message);
@@ -141,10 +119,10 @@ void validate_geometry_and_svg_overloads() {
         const std::string expected = svg.to_svg();
         svg.draw_triangles(sites, {});
         expect(svg.to_svg() == expected, "empty triangles changed the SVG");
-        expect_invalid_argument(
+        expect_throws<std::invalid_argument>(
             [&] { svg.draw_triangles(sites, {{0, 1, 99}}); },
             "SVG accepted an invalid triangle index");
-        expect_invalid_argument(
+        expect_throws<std::invalid_argument>(
             [&] { svg.draw_polygon(sites, std::vector<std::uint32_t>{0, 99, 2}); },
             "SVG accepted an invalid ring index");
         expect(svg.to_svg() == expected, "invalid geometry partially changed SVG");
@@ -218,14 +196,14 @@ void validate_sampling_numerical_limits() {
     using namespace delaunay32::extras;
     PointSampler sampler;
     const double maximum = std::numeric_limits<double>::max();
-    expect_invalid_argument(
+    expect_throws<std::invalid_argument>(
         [&] { sampler.set_bounds({-maximum, maximum, 0.0, 1.0}); },
         "overflowing sampling x span was accepted");
-    expect_invalid_argument(
+    expect_throws<std::invalid_argument>(
         [&] { sampler.set_bounds({0.0, 1.0, -maximum, maximum}); },
         "overflowing sampling y span was accepted");
     const PolygonDomain square{{0, 1, 2, 3}, {}};
-    expect_invalid_argument(
+    expect_throws<std::invalid_argument>(
         [&] {
             sampler.set_polygon_interiors(
                 std::vector<FloatPoint>{{-maximum, 0.0}, {maximum, 0.0},
@@ -273,13 +251,13 @@ void validate_sampling_numerical_limits() {
 
 void validate_sampling() {
     delaunay32::extras::PointSampler sampler;
-    expect_logic_error(
+    expect_throws<std::logic_error>(
         [&] { sampler.generate_uniform(); },
         "sampling without a region was accepted");
-    expect_logic_error(
+    expect_throws<std::logic_error>(
         [&] { sampler.generate_jittered_grid(); },
         "jittered-grid sampling without a region was accepted");
-    expect_invalid_argument(
+    expect_throws<std::invalid_argument>(
         [&] {
             sampler.set_bounds({
                 std::numeric_limits<double>::quiet_NaN(),
@@ -383,17 +361,17 @@ void validate_sampling() {
     jittered.point_count = 32;
     jittered.jitter = 0.1;
     jittered.attempts_per_point = 1;
-    expect_runtime_error(
+    expect_throws<std::runtime_error>(
         [&] { sampler.generate_jittered_grid(jittered); },
         "jittered-grid sampling ignored its candidate work limit");
     jittered.jitter = 1.1;
     jittered.attempts_per_point = 10000;
-    expect_invalid_argument(
+    expect_throws<std::invalid_argument>(
         [&] { sampler.generate_jittered_grid(jittered); },
         "jittered-grid sampling accepted jitter above one");
     jittered.jitter = 0.1;
     jittered.attempts_per_point = 0;
-    expect_invalid_argument(
+    expect_throws<std::invalid_argument>(
         [&] { sampler.generate_jittered_grid(jittered); },
         "jittered-grid sampling accepted zero attempts");
 
@@ -407,15 +385,15 @@ void validate_sampling() {
     sampler.set_polygon_interiors(polygon_points, {polygon});
     uniform.point_count = 8;
     uniform.include_bounds_corners = true;
-    expect_invalid_argument(
+    expect_throws<std::invalid_argument>(
         [&] { sampler.generate_uniform(uniform); },
         "polygon sampling accepted bounds corner injection");
     uniform.include_bounds_corners = false;
     uniform.attempts_per_point = 0;
-    expect_invalid_argument(
+    expect_throws<std::invalid_argument>(
         [&] { sampler.generate_uniform(uniform); },
         "uniform sampling accepted zero attempts");
-    expect_invalid_argument(
+    expect_throws<std::invalid_argument>(
         [&] {
             delaunay32::extras::PointSampler invalid;
             invalid.set_polygon_interiors(
@@ -843,7 +821,7 @@ void validate_colored_triangles() {
     };
     delaunay32::extras::SvgTriangleColorStyle empty_palette;
     empty_palette.palette.clear();
-    expect_invalid_argument(
+    expect_throws<std::invalid_argument>(
         [&] {
             delaunay32::extras::Svg invalid(100.0, 100.0);
             invalid.draw_colored_triangles(
@@ -853,7 +831,7 @@ void validate_colored_triangles() {
 
     delaunay32::extras::SvgTriangleColorStyle duplicate_palette;
     duplicate_palette.palette = {"red", "red"};
-    expect_invalid_argument(
+    expect_throws<std::invalid_argument>(
         [&] {
             delaunay32::extras::Svg invalid(100.0, 100.0);
             invalid.draw_colored_triangles(
@@ -890,7 +868,7 @@ void validate_colored_triangles() {
         {1, 0, 3},
         {0, 1, 4},
     };
-    expect_invalid_argument(
+    expect_throws<std::invalid_argument>(
         [&] {
             delaunay32::extras::Svg invalid(100.0, 100.0);
             invalid.draw_colored_triangles(points, non_manifold);

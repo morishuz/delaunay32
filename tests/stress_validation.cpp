@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-#include "support.hpp"
+#include "test_support.hpp"
 
 #include "delaunay32/delaunay.hpp"
 #include "delaunay32/quantization.hpp"
@@ -24,48 +24,7 @@ namespace delaunay32 {
 namespace {
 
 namespace support = benchmark_support;
-
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
-
-void configure(
-    Triangulator& triangulator,
-    std::size_t thread_count,
-    ResultDetail detail = ResultDetail::Triangles) {
-    TriangulationOptions options;
-    options.thread_count = thread_count;
-    options.result_detail = detail;
-    triangulator.set_options(options);
-}
-
-std::vector<Triangle> triangulate_points(
-    Triangulator& triangulator,
-    const std::vector<Point>& points) {
-    triangulator.set_points(points);
-    return triangulator.triangulate().triangles;
-}
-
-TriangulationResult triangulate_full(
-    Triangulator& triangulator,
-    const std::vector<Point>& points,
-    std::size_t thread_count) {
-    configure(triangulator, thread_count, ResultDetail::Full);
-    triangulator.set_points(points);
-    return triangulator.triangulate();
-}
-
-template <typename Operation>
-void require_invalid(Operation&& operation, const std::string& label) {
-    try {
-        operation();
-    } catch (const std::invalid_argument&) {
-        return;
-    }
-    throw std::runtime_error(label + ": expected invalid_argument");
-}
+using namespace test_support;
 
 bool ordered_meshes_equal(
     const std::vector<Triangle>& a,
@@ -81,38 +40,6 @@ bool ordered_meshes_equal(
         }
     }
     return true;
-}
-
-bool all_collinear(const std::vector<Point>& points) {
-    for (std::size_t i = 2; i < points.size(); ++i) {
-        if (support::orient(points[0], points[1], points[i]) != 0) {
-            return false;
-        }
-    }
-    return true;
-}
-
-void require_valid_mesh(
-    const std::vector<Point>& points,
-    const std::vector<Triangle>& triangles,
-    const std::string& label) {
-    if (triangles.empty()) {
-        require(all_collinear(points), label + ": unexpected empty mesh");
-        return;
-    }
-
-    std::string error;
-    require(
-        support::validate_mesh(points, triangles, error),
-        label + ": " + error);
-    for (const Triangle& triangle : triangles) {
-        require(
-            support::orient(
-                points[triangle.i0],
-                points[triangle.i1],
-                points[triangle.i2]) > 0,
-            label + ": triangle is not counterclockwise");
-    }
 }
 
 void require_same_mesh(
