@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 
-#include "triangulator_impl.hpp"
 #include "predicates.hpp"
+#include "triangulator_impl.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <stdexcept>
 #include <vector>
-
 
 #if defined(_MSC_VER)
 // MSVC 19.52 (VS 2026) miscompiles the forced inline merge in build_range:
@@ -30,14 +29,8 @@ namespace {
 // the completed determinant uses Outer.
 template <typename Outer, typename Inner, typename Lift>
 DELAUNAY32_ALWAYS_INLINE bool in_circle_sign(
-    const detail::Site& a,
-    const detail::Site& b,
-    const detail::Site& c,
-    const detail::Site& d,
-    Lift a_lift,
-    Lift b_lift,
-    Lift c_lift,
-    Lift d_lift) {
+    const detail::Site& a, const detail::Site& b, const detail::Site& c,
+    const detail::Site& d, Lift a_lift, Lift b_lift, Lift c_lift, Lift d_lift) {
     const Inner ax = static_cast<Inner>(a.x) - d.x;
     const Inner ay = static_cast<Inner>(a.y) - d.y;
     const Inner bx = static_cast<Inner>(b.x) - d.x;
@@ -56,11 +49,8 @@ DELAUNAY32_ALWAYS_INLINE bool in_circle_sign(
 // Whether p is a more extreme end than q of a directional hull. The x hull
 // runs from least to greatest x, ties going to the lower y; the y hull runs
 // from least to greatest y, ties going to the greater x.
-bool more_extreme(
-    const detail::Site& p,
-    const detail::Site& q,
-    bool horizontal,
-    bool right) {
+bool more_extreme(const detail::Site& p, const detail::Site& q, bool horizontal,
+                  bool right) {
     const std::int32_t p_axis = horizontal ? p.x : p.y;
     const std::int32_t q_axis = horizontal ? q.x : q.y;
     if (p_axis != q_axis) {
@@ -73,66 +63,51 @@ bool more_extreme(
 
 // Keep topology and predicates in one translation unit so the recursive
 // small-leaf merge can inline the exact predicate specialization.
-template <
-    bool WidePredicates,
-    bool ParallelAllocation>
+template <bool WidePredicates, bool ParallelAllocation>
 Triangulator::Impl::HullEdges Triangulator::Impl::build_range(
-    std::size_t first,
-    std::size_t last,
-    EdgeCursor* cursor) {
+    std::size_t first, std::size_t last, EdgeCursor* cursor) {
     const std::size_t count = last - first;
     if (count == 2) {
-        const std::uint32_t edge =
-            arena_.make_edge<ParallelAllocation>(
+        const std::uint32_t edge = arena_.make_edge<ParallelAllocation>(
             static_cast<std::uint32_t>(first),
-            static_cast<std::uint32_t>(first + 1),
-            cursor);
+            static_cast<std::uint32_t>(first + 1), cursor);
         return {edge, sym(edge)};
     }
 
     if (count == 3) {
-        const std::uint32_t a =
-            arena_.make_edge<ParallelAllocation>(
+        const std::uint32_t a = arena_.make_edge<ParallelAllocation>(
             static_cast<std::uint32_t>(first),
+            static_cast<std::uint32_t>(first + 1), cursor);
+        const std::uint32_t b = arena_.make_edge<ParallelAllocation>(
             static_cast<std::uint32_t>(first + 1),
-            cursor);
-        const std::uint32_t b =
-            arena_.make_edge<ParallelAllocation>(
-            static_cast<std::uint32_t>(first + 1),
-            static_cast<std::uint32_t>(first + 2),
-            cursor);
+            static_cast<std::uint32_t>(first + 2), cursor);
         splice(sym(a), b);
 
-        const std::int64_t winding = orient(
-            static_cast<std::uint32_t>(first),
-            static_cast<std::uint32_t>(first + 1),
-            static_cast<std::uint32_t>(first + 2));
+        const std::int64_t winding =
+            orient(static_cast<std::uint32_t>(first),
+                   static_cast<std::uint32_t>(first + 1),
+                   static_cast<std::uint32_t>(first + 2));
         if (winding > 0) {
             connect<ParallelAllocation>(b, a, cursor);
             return {a, sym(b)};
         }
         if (winding < 0) {
-            const std::uint32_t c =
-                connect<ParallelAllocation>(b, a, cursor);
+            const std::uint32_t c = connect<ParallelAllocation>(b, a, cursor);
             return {sym(c), c};
         }
         return {a, sym(b)};
     }
     const std::size_t middle = first + count / 2;
     HullEdges left =
-        build_range<WidePredicates, ParallelAllocation>(
-            first, middle, cursor);
+        build_range<WidePredicates, ParallelAllocation>(first, middle, cursor);
     HullEdges right =
-        build_range<WidePredicates, ParallelAllocation>(
-            middle, last, cursor);
-    return merge_hulls_inline<WidePredicates, ParallelAllocation>(
-        left, right, cursor);
+        build_range<WidePredicates, ParallelAllocation>(middle, last, cursor);
+    return merge_hulls_inline<WidePredicates, ParallelAllocation>(left, right,
+                                                                  cursor);
 }
 
-Triangulator::Impl::MortonSplit
-Triangulator::Impl::find_morton_split(
-    std::size_t first,
-    std::size_t last) const {
+Triangulator::Impl::MortonSplit Triangulator::Impl::find_morton_split(
+    std::size_t first, std::size_t last) const {
     const std::uint32_t differing =
         morton_keys_[first] ^ morton_keys_[last - 1];
     if (differing == 0) {
@@ -159,19 +134,13 @@ Triangulator::Impl::find_morton_split(
     return {low, split_bit, true};
 }
 
-template <
-    bool WidePredicates,
-    bool ParallelAllocation>
-Triangulator::Impl::DirectionalHulls
-Triangulator::Impl::build_morton_range(
-    std::size_t first,
-    std::size_t last,
-    EdgeCursor* cursor) {
+template <bool WidePredicates, bool ParallelAllocation>
+Triangulator::Impl::DirectionalHulls Triangulator::Impl::build_morton_range(
+    std::size_t first, std::size_t last, EdgeCursor* cursor) {
     const auto build_leaf = [&] {
-        std::sort(
-            points_.begin() + static_cast<std::ptrdiff_t>(first),
-            points_.begin() + static_cast<std::ptrdiff_t>(last),
-            SiteLessXY{});
+        std::sort(points_.begin() + static_cast<std::ptrdiff_t>(first),
+                  points_.begin() + static_cast<std::ptrdiff_t>(last),
+                  SiteLessXY{});
         bool leaf_uses_int64 = false;
         if constexpr (WidePredicates) {
             // Leaf ranges are disjoint under parallel allocation, so local
@@ -208,12 +177,12 @@ Triangulator::Impl::build_morton_range(
         const HullEdges hull = [&] {
             if constexpr (WidePredicates) {
                 if (leaf_uses_int64) {
-                    return build_range<false, ParallelAllocation>(
-                        first, last, cursor);
+                    return build_range<false, ParallelAllocation>(first, last,
+                                                                  cursor);
                 }
             }
-            return build_range<WidePredicates, ParallelAllocation>(
-                first, last, cursor);
+            return build_range<WidePredicates, ParallelAllocation>(first, last,
+                                                                   cursor);
         }();
         return scan_directional_hulls(sym(hull.left_outer));
     };
@@ -230,26 +199,21 @@ Triangulator::Impl::build_morton_range(
     const std::size_t middle = split.middle;
 
     const DirectionalHulls left =
-        build_morton_range<WidePredicates, ParallelAllocation>(
-            first, middle, cursor);
+        build_morton_range<WidePredicates, ParallelAllocation>(first, middle,
+                                                               cursor);
     const DirectionalHulls right =
-        build_morton_range<WidePredicates, ParallelAllocation>(
-            middle, last, cursor);
+        build_morton_range<WidePredicates, ParallelAllocation>(middle, last,
+                                                               cursor);
     const bool horizontal = (split.split_bit & 1U) != 0;
     return merge_directional_hulls<WidePredicates, ParallelAllocation>(
         left, right, horizontal, cursor);
 }
 
-template <
-    bool WidePredicates,
-    bool ParallelAllocation>
-DELAUNAY32_ALWAYS_INLINE
-Triangulator::Impl::HullEdges
-Triangulator::Impl::merge_hulls_inline(
-    HullEdges left,
-    HullEdges right,
-    EdgeCursor* cursor,
-    OuterBridges* bridges) {
+template <bool WidePredicates, bool ParallelAllocation>
+DELAUNAY32_ALWAYS_INLINE Triangulator::Impl::HullEdges
+Triangulator::Impl::merge_hulls_inline(HullEdges left, HullEdges right,
+                                       EdgeCursor* cursor,
+                                       OuterBridges* bridges) {
     std::uint32_t ldi = left.right_outer;
     std::uint32_t rdi = right.left_outer;
 
@@ -263,8 +227,7 @@ Triangulator::Impl::merge_hulls_inline(
         }
     }
 
-    std::uint32_t base =
-        connect<ParallelAllocation>(sym(rdi), ldi, cursor);
+    std::uint32_t base = connect<ParallelAllocation>(sym(rdi), ldi, cursor);
     if (bridges != nullptr) {
         bridges->first_outer = base;
     }
@@ -282,11 +245,8 @@ Triangulator::Impl::merge_hulls_inline(
         bool valid_l = right_of(dest(lcand), base);
         if (valid_l) {
             bool deleted = false;
-            while (in_circle<WidePredicates>(
-                dest(base),
-                org(base),
-                dest(lcand),
-                dest(onext(lcand)))) {
+            while (in_circle<WidePredicates>(dest(base), org(base), dest(lcand),
+                                             dest(onext(lcand)))) {
                 const std::uint32_t next = onext(lcand);
                 delete_edge(lcand);
                 lcand = next;
@@ -301,11 +261,8 @@ Triangulator::Impl::merge_hulls_inline(
         bool valid_r = right_of(dest(rcand), base);
         if (valid_r) {
             bool deleted = false;
-            while (in_circle<WidePredicates>(
-                dest(base),
-                org(base),
-                dest(rcand),
-                dest(oprev(rcand)))) {
+            while (in_circle<WidePredicates>(dest(base), org(base), dest(rcand),
+                                             dest(oprev(rcand)))) {
                 const std::uint32_t next = oprev(rcand);
                 delete_edge(rcand);
                 rcand = next;
@@ -320,16 +277,11 @@ Triangulator::Impl::merge_hulls_inline(
             break;
         }
         if (!valid_l ||
-            (valid_r &&
-             in_circle<WidePredicates>(
-                 dest(lcand),
-                 org(lcand),
-                 org(rcand),
-                 dest(rcand)))) {
+            (valid_r && in_circle<WidePredicates>(dest(lcand), org(lcand),
+                                                  org(rcand), dest(rcand)))) {
             base = connect<ParallelAllocation>(rcand, sym(base), cursor);
         } else {
-            base = connect<ParallelAllocation>(
-                sym(base), sym(lcand), cursor);
+            base = connect<ParallelAllocation>(sym(base), sym(lcand), cursor);
         }
     }
     if (bridges != nullptr) {
@@ -338,14 +290,9 @@ Triangulator::Impl::merge_hulls_inline(
     return {left.left_outer, right.right_outer};
 }
 
-template <
-    bool WidePredicates,
-    bool ParallelAllocation>
-Triangulator::Impl::HullEdges
-Triangulator::Impl::merge_hulls(
-    HullEdges left,
-    HullEdges right,
-    EdgeCursor* cursor,
+template <bool WidePredicates, bool ParallelAllocation>
+Triangulator::Impl::HullEdges Triangulator::Impl::merge_hulls(
+    HullEdges left, HullEdges right, EdgeCursor* cursor,
     OuterBridges* bridges) {
     // Leaf recursion expands the body through merge_hulls_inline(). Keeping
     // this wrapper out of other callers avoids duplicating the large kernel
@@ -354,15 +301,12 @@ Triangulator::Impl::merge_hulls(
         left, right, cursor, bridges);
 }
 
-template <
-    bool WidePredicates,
-    bool ParallelAllocation>
+template <bool WidePredicates, bool ParallelAllocation>
 Triangulator::Impl::DirectionalHulls
-Triangulator::Impl::merge_directional_hulls(
-    const DirectionalHulls& left,
-    const DirectionalHulls& right,
-    bool horizontal,
-    EdgeCursor* cursor) {
+Triangulator::Impl::merge_directional_hulls(const DirectionalHulls& left,
+                                            const DirectionalHulls& right,
+                                            bool horizontal,
+                                            EdgeCursor* cursor) {
     // Extreme vertices of the union are extreme vertices of a child. Cache
     // their indices before merging, because discarded darts lose their origins.
     const HullEdges& a = horizontal ? left.x : left.y;
@@ -386,12 +330,9 @@ Triangulator::Impl::merge_directional_hulls(
     }
 
     OuterBridges bridges;
-    const HullEdges merged =
-        merge_hulls<WidePredicates, ParallelAllocation>(
-            horizontal ? left.y : left.x,
-            horizontal ? right.y : right.x,
-            cursor,
-            &bridges);
+    const HullEdges merged = merge_hulls<WidePredicates, ParallelAllocation>(
+        horizontal ? left.y : left.x, horizontal ? right.y : right.x, cursor,
+        &bridges);
     // The merged boundary consists of retained child chains and these two
     // bridges. Only a bridge can replace an extreme vertex's boundary dart.
     const auto correct = [&](std::uint32_t bridge) {
@@ -417,11 +358,8 @@ Triangulator::Impl::merge_directional_hulls(
 }
 
 std::size_t Triangulator::Impl::add_parallel_node(
-    std::size_t first,
-    std::size_t last,
-    std::size_t target_size,
-    std::vector<ParallelNode>& nodes,
-    std::vector<std::size_t>& leaves) const {
+    std::size_t first, std::size_t last, std::size_t target_size,
+    std::vector<ParallelNode>& nodes, std::vector<std::size_t>& leaves) const {
     const std::size_t index = nodes.size();
     ParallelNode new_node;
     new_node.first = first;
@@ -438,18 +376,10 @@ std::size_t Triangulator::Impl::add_parallel_node(
         return index;
     }
 
-    const std::size_t left = add_parallel_node(
-        first,
-        split.middle,
-        target_size,
-        nodes,
-        leaves);
-    const std::size_t right = add_parallel_node(
-        split.middle,
-        last,
-        target_size,
-        nodes,
-        leaves);
+    const std::size_t left =
+        add_parallel_node(first, split.middle, target_size, nodes, leaves);
+    const std::size_t right =
+        add_parallel_node(split.middle, last, target_size, nodes, leaves);
     ParallelNode& node = nodes[index];
     node.left = left;
     node.right = right;
@@ -459,15 +389,13 @@ std::size_t Triangulator::Impl::add_parallel_node(
 }
 
 template <bool WidePredicates>
-Triangulator::Impl::DirectionalHulls
-Triangulator::Impl::build_parallel(
-    std::size_t thread_count,
-    detail::WorkerTeam& workers) {
+Triangulator::Impl::DirectionalHulls Triangulator::Impl::build_parallel(
+    std::size_t thread_count, detail::WorkerTeam& workers) {
     const std::size_t target_jobs =
         std::max<std::size_t>(2, thread_count * kParallelJobsPerThread);
-    const std::size_t target_size = std::max(
-        kParallelMinJobPoints,
-        (points_.size() + target_jobs - 1) / target_jobs);
+    const std::size_t target_size =
+        std::max(kParallelMinJobPoints,
+                 (points_.size() + target_jobs - 1) / target_jobs);
 
     std::vector<ParallelNode> nodes;
     std::vector<std::size_t> leaves;
@@ -478,8 +406,7 @@ Triangulator::Impl::build_parallel(
         active_thread_count_ = 1;
         const DirectionalHulls hull =
             build_morton_range<WidePredicates>(0, points_.size());
-        arena_.ranges.push_back(
-            {0, static_cast<std::uint32_t>(arena_.count)});
+        arena_.ranges.push_back({0, static_cast<std::uint32_t>(arena_.count)});
         return hull;
     }
 
@@ -500,9 +427,7 @@ Triangulator::Impl::build_parallel(
             continue;
         }
         const std::size_t height =
-            1 + std::max(
-                    node_heights[node.left],
-                    node_heights[node.right]);
+            1 + std::max(node_heights[node.left], node_heights[node.right]);
         node_heights[i] = height;
         if (merge_levels.size() <= height) {
             merge_levels.resize(height + 1);
@@ -511,8 +436,7 @@ Triangulator::Impl::build_parallel(
     }
     std::atomic<std::size_t> next_job{0};
     std::atomic<bool> cancelled{false};
-    const std::size_t worker_count =
-        std::min(thread_count, leaves.size());
+    const std::size_t worker_count = std::min(thread_count, leaves.size());
     ThreadBarrier barrier(worker_count);
     const auto run_jobs = [&](std::size_t worker_index) {
         try {
@@ -530,20 +454,15 @@ Triangulator::Impl::build_parallel(
                 }
                 EdgeCursor& cursor = leaf_cursors[job];
                 ParallelNode& node = nodes[leaves[job]];
-                node.hull =
-                    build_morton_range<WidePredicates, true>(
-                        node.first,
-                        node.last,
-                        &cursor);
+                node.hull = build_morton_range<WidePredicates, true>(
+                    node.first, node.last, &cursor);
                 detail::EdgeArena::finish_cursor(cursor);
             }
             if (!barrier.wait()) {
                 return;
             }
 
-            for (std::size_t level = 1;
-                 level < merge_levels.size();
-                 ++level) {
+            for (std::size_t level = 1; level < merge_levels.size(); ++level) {
                 if (worker_index == 0) {
                     next_job.store(0, std::memory_order_relaxed);
                 }
@@ -556,19 +475,14 @@ Triangulator::Impl::build_parallel(
                     if (job >= merge_levels[level].size()) {
                         break;
                     }
-                    const std::size_t node_index =
-                        merge_levels[level][job];
+                    const std::size_t node_index = merge_levels[level][job];
                     ParallelNode& node = nodes[node_index];
                     EdgeCursor& cursor = node_cursors[node_index];
-                    const DirectionalHulls& left =
-                        nodes[node.left].hull;
-                    const DirectionalHulls& right =
-                        nodes[node.right].hull;
-                    const bool horizontal =
-                        (node.split_bit & 1U) != 0;
-                    node.hull =
-                        merge_directional_hulls<WidePredicates, true>(
-                            left, right, horizontal, &cursor);
+                    const DirectionalHulls& left = nodes[node.left].hull;
+                    const DirectionalHulls& right = nodes[node.right].hull;
+                    const bool horizontal = (node.split_bit & 1U) != 0;
+                    node.hull = merge_directional_hulls<WidePredicates, true>(
+                        left, right, horizontal, &cursor);
                     detail::EdgeArena::finish_cursor(cursor);
                 }
                 if (!barrier.wait()) {
@@ -600,13 +514,12 @@ Triangulator::Impl::build_parallel(
     return nodes.front().hull;
 }
 
-Triangulator::Impl::DirectionalHulls
-Triangulator::Impl::scan_directional_hulls(
+Triangulator::Impl::DirectionalHulls Triangulator::Impl::scan_directional_hulls(
     std::uint32_t outer_seed) const {
     // Start from the seed edge and keep only strictly more extreme ends, so
     // ties go to the first edge visited.
-    DirectionalHulls result{
-        {sym(outer_seed), outer_seed}, {sym(outer_seed), outer_seed}};
+    DirectionalHulls result{{sym(outer_seed), outer_seed},
+                            {sym(outer_seed), outer_seed}};
     const Site* x_left = &points_[dest(outer_seed)];
     const Site* x_right = &points_[org(outer_seed)];
     const Site* y_left = x_left;
@@ -625,7 +538,8 @@ Triangulator::Impl::scan_directional_hulls(
         };
         keep(destination, x_left, result.x.left_outer, sym(outer), true, false);
         keep(origin, x_right, result.x.right_outer, outer, true, true);
-        keep(destination, y_left, result.y.left_outer, sym(outer), false, false);
+        keep(destination, y_left, result.y.left_outer, sym(outer), false,
+             false);
         keep(origin, y_right, result.y.right_outer, outer, false, true);
     }
     return result;
@@ -641,10 +555,8 @@ void Triangulator::Impl::splice(std::uint32_t a, std::uint32_t b) {
 }
 
 template <bool ParallelAllocation>
-std::uint32_t Triangulator::Impl::connect(
-    std::uint32_t a,
-    std::uint32_t b,
-    EdgeCursor* cursor) {
+std::uint32_t Triangulator::Impl::connect(std::uint32_t a, std::uint32_t b,
+                                          EdgeCursor* cursor) {
     const std::uint32_t edge =
         arena_.make_edge<ParallelAllocation>(dest(a), org(b), cursor);
     splice(edge, lnext(a));
@@ -676,9 +588,8 @@ void Triangulator::Impl::mark_constrained(std::uint32_t edge) {
     constraints_.edge_flags[pair + 1U] |= kConstrainedBit;
 }
 
-bool Triangulator::Impl::left_face_opposite(
-    std::uint32_t edge,
-    std::uint32_t& opposite) const {
+bool Triangulator::Impl::left_face_opposite(std::uint32_t edge,
+                                            std::uint32_t& opposite) const {
     if (!is_live_edge(edge)) {
         return false;
     }
@@ -701,8 +612,8 @@ bool Triangulator::Impl::can_flip(std::uint32_t edge) const {
         !left_face_opposite(sym(edge), right)) {
         return false;
     }
-    return detail::opposite_signs(
-        orient(left, right, org(edge)), orient(left, right, dest(edge)));
+    return detail::opposite_signs(orient(left, right, org(edge)),
+                                  orient(left, right, dest(edge)));
 }
 
 void Triangulator::Impl::flip_edge(std::uint32_t edge) {
@@ -731,41 +642,31 @@ void Triangulator::Impl::flip_edge(std::uint32_t edge) {
     }
 }
 
-std::int64_t Triangulator::Impl::orient(
-    std::uint32_t a,
-    std::uint32_t b,
-    std::uint32_t c) const {
+std::int64_t Triangulator::Impl::orient(std::uint32_t a, std::uint32_t b,
+                                        std::uint32_t c) const {
     return detail::orient(points_[a], points_[b], points_[c]);
 }
 
-bool Triangulator::Impl::left_of(
-    std::uint32_t point,
-    std::uint32_t edge) const {
+bool Triangulator::Impl::left_of(std::uint32_t point,
+                                 std::uint32_t edge) const {
     return orient(org(edge), dest(edge), point) > 0;
 }
 
-bool Triangulator::Impl::right_of(
-    std::uint32_t point,
-    std::uint32_t edge) const {
+bool Triangulator::Impl::right_of(std::uint32_t point,
+                                  std::uint32_t edge) const {
     return orient(org(edge), dest(edge), point) < 0;
 }
 
-bool Triangulator::Impl::active_in_circle(
-    std::uint32_t a,
-    std::uint32_t b,
-    std::uint32_t c,
-    std::uint32_t d) const {
-    return wide_lifts_.empty()
-               ? in_circle<false>(a, b, c, d)
-               : in_circle<true>(a, b, c, d);
+bool Triangulator::Impl::active_in_circle(std::uint32_t a, std::uint32_t b,
+                                          std::uint32_t c,
+                                          std::uint32_t d) const {
+    return wide_lifts_.empty() ? in_circle<false>(a, b, c, d)
+                               : in_circle<true>(a, b, c, d);
 }
 
 template <bool WidePredicates>
-bool Triangulator::Impl::in_circle(
-    std::uint32_t a,
-    std::uint32_t b,
-    std::uint32_t c,
-    std::uint32_t d) const {
+bool Triangulator::Impl::in_circle(std::uint32_t a, std::uint32_t b,
+                                   std::uint32_t c, std::uint32_t d) const {
     const Site& pa = points_[a];
     const Site& pb = points_[b];
     const Site& pc = points_[c];
@@ -792,23 +693,15 @@ bool Triangulator::Impl::in_circle(
 // The API translation unit calls these specializations by declaration. Emit
 // them here so all topology template expansion remains centralized.
 template Triangulator::Impl::DirectionalHulls
-Triangulator::Impl::build_morton_range<false, false>(
-    std::size_t,
-    std::size_t,
-    EdgeCursor*);
+Triangulator::Impl::build_morton_range<false, false>(std::size_t, std::size_t,
+                                                     EdgeCursor*);
 template Triangulator::Impl::DirectionalHulls
-Triangulator::Impl::build_morton_range<true, false>(
-    std::size_t,
-    std::size_t,
-    EdgeCursor*);
+Triangulator::Impl::build_morton_range<true, false>(std::size_t, std::size_t,
+                                                    EdgeCursor*);
 template Triangulator::Impl::DirectionalHulls
-Triangulator::Impl::build_parallel<false>(
-    std::size_t,
-    detail::WorkerTeam&);
+Triangulator::Impl::build_parallel<false>(std::size_t, detail::WorkerTeam&);
 template Triangulator::Impl::DirectionalHulls
-Triangulator::Impl::build_parallel<true>(
-    std::size_t,
-    detail::WorkerTeam&);
+Triangulator::Impl::build_parallel<true>(std::size_t, detail::WorkerTeam&);
 
 }  // namespace delaunay32
 

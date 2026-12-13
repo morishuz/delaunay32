@@ -35,10 +35,8 @@ void require_invalid(Operation&& operation, const std::string& label) {
     require_throws<std::invalid_argument>(operation, label);
 }
 
-inline void configure(
-    Triangulator& triangulator,
-    std::size_t thread_count,
-    ResultDetail detail = ResultDetail::Triangles) {
+inline void configure(Triangulator& triangulator, std::size_t thread_count,
+                      ResultDetail detail = ResultDetail::Triangles) {
     TriangulationOptions options;
     options.thread_count = thread_count;
     options.result_detail = detail;
@@ -46,16 +44,14 @@ inline void configure(
 }
 
 inline std::vector<Triangle> triangulate_points(
-    Triangulator& triangulator,
-    const std::vector<Point>& points) {
+    Triangulator& triangulator, const std::vector<Point>& points) {
     triangulator.set_points(points);
     return triangulator.triangulate().triangles;
 }
 
-inline TriangulationResult triangulate_full(
-    Triangulator& triangulator,
-    const std::vector<Point>& points,
-    std::size_t thread_count = 1) {
+inline TriangulationResult triangulate_full(Triangulator& triangulator,
+                                            const std::vector<Point>& points,
+                                            std::size_t thread_count = 1) {
     configure(triangulator, thread_count, ResultDetail::Full);
     triangulator.set_points(points);
     return triangulator.triangulate();
@@ -72,24 +68,20 @@ inline bool all_collinear(const std::vector<Point>& points) {
 
 // A Delaunay mesh of counterclockwise triangles; empty only for collinear
 // input.
-inline void require_valid_mesh(
-    const std::vector<Point>& points,
-    const std::vector<Triangle>& triangles,
-    const std::string& label) {
+inline void require_valid_mesh(const std::vector<Point>& points,
+                               const std::vector<Triangle>& triangles,
+                               const std::string& label) {
     if (triangles.empty()) {
         require(all_collinear(points), label + ": unexpected empty mesh");
         return;
     }
     std::string error;
-    require(
-        benchmark_support::validate_mesh(points, triangles, error),
-        label + ": " + error);
+    require(benchmark_support::validate_mesh(points, triangles, error),
+            label + ": " + error);
     for (const Triangle& triangle : triangles) {
         require(
-            benchmark_support::orient(
-                points[triangle.i0],
-                points[triangle.i1],
-                points[triangle.i2]) > 0,
+            benchmark_support::orient(points[triangle.i0], points[triangle.i1],
+                                      points[triangle.i2]) > 0,
             label + ": triangle is not counterclockwise");
     }
 }

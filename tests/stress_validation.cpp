@@ -26,29 +26,24 @@ namespace {
 namespace support = benchmark_support;
 using namespace test_support;
 
-bool ordered_meshes_equal(
-    const std::vector<Triangle>& a,
-    const std::vector<Triangle>& b) {
+bool ordered_meshes_equal(const std::vector<Triangle>& a,
+                          const std::vector<Triangle>& b) {
     if (a.size() != b.size()) {
         return false;
     }
     for (std::size_t i = 0; i < a.size(); ++i) {
-        if (a[i].i0 != b[i].i0 ||
-            a[i].i1 != b[i].i1 ||
-            a[i].i2 != b[i].i2) {
+        if (a[i].i0 != b[i].i0 || a[i].i1 != b[i].i1 || a[i].i2 != b[i].i2) {
             return false;
         }
     }
     return true;
 }
 
-void require_same_mesh(
-    const std::vector<Triangle>& expected,
-    const std::vector<Triangle>& candidate,
-    const std::string& label) {
-    require(
-        support::meshes_equal(expected, candidate),
-        label + ": triangle set differs from expected mesh");
+void require_same_mesh(const std::vector<Triangle>& expected,
+                       const std::vector<Triangle>& candidate,
+                       const std::string& label) {
+    require(support::meshes_equal(expected, candidate),
+            label + ": triangle set differs from expected mesh");
 }
 
 void test_seeded_serial_properties() {
@@ -63,21 +58,16 @@ void test_seeded_serial_properties() {
 
     Triangulator triangulator;
     configure(triangulator, 1);
-    for (std::size_t dataset_index = 0;
-         dataset_index < datasets.size();
+    for (std::size_t dataset_index = 0; dataset_index < datasets.size();
          ++dataset_index) {
-        for (std::size_t size_index = 0;
-             size_index < sizes.size();
+        for (std::size_t size_index = 0; size_index < sizes.size();
              ++size_index) {
             for (std::size_t seed_index = 0; seed_index < 6; ++seed_index) {
-                const std::uint64_t seed =
-                    0x51eed000ULL + dataset_index * 0x10000ULL +
-                    size_index * 0x100ULL + seed_index;
+                const std::uint64_t seed = 0x51eed000ULL +
+                                           dataset_index * 0x10000ULL +
+                                           size_index * 0x100ULL + seed_index;
                 std::vector<Point> points = support::generate_points(
-                    datasets[dataset_index],
-                    sizes[size_index],
-                    seed,
-                    1000);
+                    datasets[dataset_index], sizes[size_index], seed, 1000);
                 if (seed_index == 1) {
                     for (Point& point : points) {
                         point.x -= 1000000000;
@@ -86,18 +76,17 @@ void test_seeded_serial_properties() {
                 }
 
                 const std::string label =
-                    std::string(support::dataset_name(
-                        datasets[dataset_index])) +
-                    " size " + std::to_string(sizes[size_index]) +
-                    " seed " + std::to_string(seed_index);
+                    std::string(
+                        support::dataset_name(datasets[dataset_index])) +
+                    " size " + std::to_string(sizes[size_index]) + " seed " +
+                    std::to_string(seed_index);
                 const std::vector<Triangle> first =
                     triangulate_points(triangulator, points);
                 require_valid_mesh(points, first, label);
                 const std::vector<Triangle> repeated =
                     triangulate_points(triangulator, points);
-                require(
-                    ordered_meshes_equal(first, repeated),
-                    label + ": repeated serial output order changed");
+                require(ordered_meshes_equal(first, repeated),
+                        label + ": repeated serial output order changed");
             }
         }
     }
@@ -105,10 +94,7 @@ void test_seeded_serial_properties() {
 
 void test_parallel_thresholds() {
     const std::vector<Point> master = support::generate_points(
-        support::Dataset::Uniform,
-        100001,
-        0x7a125eedULL,
-        1000);
+        support::Dataset::Uniform, 100001, 0x7a125eedULL, 1000);
     constexpr std::array<std::size_t, 5> sizes = {
         49999, 50000, 99999, 100000, 100001,
     };
@@ -119,8 +105,7 @@ void test_parallel_thresholds() {
     configure(parallel, 2);
     for (const std::size_t size : sizes) {
         const std::vector<Point> points(
-            master.begin(),
-            master.begin() + static_cast<std::ptrdiff_t>(size));
+            master.begin(), master.begin() + static_cast<std::ptrdiff_t>(size));
         const std::vector<Triangle> expected =
             triangulate_points(serial, points);
         const std::vector<Triangle> candidate =
@@ -131,19 +116,14 @@ void test_parallel_thresholds() {
         require_valid_mesh(points, candidate, label);
         // Parallel edge blocks are acquired according to worker scheduling,
         // so repeatability here applies to topology rather than vector order.
-        require_same_mesh(
-            candidate,
-            triangulate_points(parallel, points),
-            label + " repeat");
+        require_same_mesh(candidate, triangulate_points(parallel, points),
+                          label + " repeat");
     }
 }
 
 void test_thread_counts_and_reconfiguration() {
     const std::vector<Point> points = support::generate_points(
-        support::Dataset::Clustered,
-        60000,
-        0x7a12c0deULL,
-        2000);
+        support::Dataset::Clustered, 60000, 0x7a12c0deULL, 2000);
     Triangulator serial;
     configure(serial, 1);
     const std::vector<Triangle> expected = triangulate_points(serial, points);
@@ -156,15 +136,11 @@ void test_thread_counts_and_reconfiguration() {
         const std::vector<Triangle> candidate =
             triangulate_points(triangulator, points);
         require_same_mesh(
-            expected,
-            candidate,
-            "fresh requested thread count " +
-                std::to_string(thread_count));
-        require_same_mesh(
-            candidate,
-            triangulate_points(triangulator, points),
-            "fresh requested thread count " +
-                std::to_string(thread_count) + " repeat");
+            expected, candidate,
+            "fresh requested thread count " + std::to_string(thread_count));
+        require_same_mesh(candidate, triangulate_points(triangulator, points),
+                          "fresh requested thread count " +
+                              std::to_string(thread_count) + " repeat");
     }
 
     Triangulator reused;
@@ -174,15 +150,11 @@ void test_thread_counts_and_reconfiguration() {
         const std::vector<Triangle> candidate =
             triangulate_points(reused, points);
         require_same_mesh(
-            expected,
-            candidate,
-            "reconfigured thread count " +
-                std::to_string(thread_count));
-        require_same_mesh(
-            candidate,
-            triangulate_points(reused, points),
-            "reconfigured thread count " +
-                std::to_string(thread_count) + " repeat");
+            expected, candidate,
+            "reconfigured thread count " + std::to_string(thread_count));
+        require_same_mesh(candidate, triangulate_points(reused, points),
+                          "reconfigured thread count " +
+                              std::to_string(thread_count) + " repeat");
     }
 }
 
@@ -202,24 +174,14 @@ void test_grid_and_duplicates() {
         triangulate_points(serial, grid);
     const std::vector<Triangle> grid_candidate =
         triangulate_points(parallel, grid);
-    require_same_mesh(
-        grid_expected,
-        grid_candidate,
-        "highly skewed cocircular grid");
-    require_valid_mesh(
-        grid,
-        grid_candidate,
-        "highly skewed cocircular grid");
-    require_same_mesh(
-        grid_candidate,
-        triangulate_points(parallel, grid),
-        "highly skewed cocircular grid repeat");
+    require_same_mesh(grid_expected, grid_candidate,
+                      "highly skewed cocircular grid");
+    require_valid_mesh(grid, grid_candidate, "highly skewed cocircular grid");
+    require_same_mesh(grid_candidate, triangulate_points(parallel, grid),
+                      "highly skewed cocircular grid repeat");
 
     const std::vector<Point> unique = support::generate_points(
-        support::Dataset::Uniform,
-        20000,
-        0xd0011ca7eULL,
-        1000);
+        support::Dataset::Uniform, 20000, 0xd0011ca7eULL, 1000);
     std::vector<Point> duplicated = unique;
     duplicated.insert(duplicated.end(), unique.rbegin(), unique.rend());
     duplicated.insert(duplicated.end(), unique.begin(), unique.end());
@@ -228,18 +190,12 @@ void test_grid_and_duplicates() {
         triangulate_points(serial, unique);
     const std::vector<Triangle> duplicate_mesh =
         triangulate_points(parallel, duplicated);
-    require_same_mesh(
-        unique_mesh,
-        duplicate_mesh,
-        "duplicate-heavy parallel compaction");
-    require_valid_mesh(
-        unique,
-        duplicate_mesh,
-        "duplicate-heavy parallel compaction");
-    require_same_mesh(
-        duplicate_mesh,
-        triangulate_points(parallel, duplicated),
-        "duplicate-heavy parallel compaction repeat");
+    require_same_mesh(unique_mesh, duplicate_mesh,
+                      "duplicate-heavy parallel compaction");
+    require_valid_mesh(unique, duplicate_mesh,
+                       "duplicate-heavy parallel compaction");
+    require_same_mesh(duplicate_mesh, triangulate_points(parallel, duplicated),
+                      "duplicate-heavy parallel compaction repeat");
 }
 
 void test_ring_and_nearly_collinear_inputs() {
@@ -253,10 +209,8 @@ void test_ring_and_nearly_collinear_inputs() {
         const double angle = tau * static_cast<double>(i) /
                              static_cast<double>(ring_candidate_count);
         const Point point = {
-            static_cast<std::int32_t>(
-                std::llround(1000.0 * std::cos(angle))),
-            static_cast<std::int32_t>(
-                std::llround(1000.0 * std::sin(angle))),
+            static_cast<std::int32_t>(std::llround(1000.0 * std::cos(angle))),
+            static_cast<std::int32_t>(std::llround(1000.0 * std::sin(angle))),
         };
         if (occupied.insert(support::point_key(point.x, point.y)).second) {
             ring.push_back(point);
@@ -280,57 +234,38 @@ void test_ring_and_nearly_collinear_inputs() {
         triangulate_points(serial, nearly_collinear);
     const std::vector<Triangle> candidate =
         triangulate_points(parallel, nearly_collinear);
-    require_same_mesh(
-        expected,
-        candidate,
-        "nearly collinear parallel bands");
-    require_valid_mesh(
-        nearly_collinear,
-        candidate,
-        "nearly collinear parallel bands");
-    require_same_mesh(
-        candidate,
-        triangulate_points(parallel, nearly_collinear),
-        "nearly collinear parallel bands repeat");
+    require_same_mesh(expected, candidate, "nearly collinear parallel bands");
+    require_valid_mesh(nearly_collinear, candidate,
+                       "nearly collinear parallel bands");
+    require_same_mesh(candidate, triangulate_points(parallel, nearly_collinear),
+                      "nearly collinear parallel bands repeat");
 }
 
 void test_moves_and_exception_recovery() {
     const std::vector<Point> points = support::generate_points(
-        support::Dataset::Diagonal,
-        60000,
-        0xc0de5eedULL,
-        1000);
+        support::Dataset::Diagonal, 60000, 0xc0de5eedULL, 1000);
     Triangulator serial;
     configure(serial, 1);
     const std::vector<Triangle> expected = triangulate_points(serial, points);
 
     Triangulator source;
     configure(source, 2);
-    require_same_mesh(
-        expected,
-        triangulate_points(source, points),
-        "pre-move triangulator");
+    require_same_mesh(expected, triangulate_points(source, points),
+                      "pre-move triangulator");
     Triangulator moved(std::move(source));
-    require_same_mesh(
-        expected,
-        triangulate_points(moved, points),
-        "move-constructed triangulator");
+    require_same_mesh(expected, triangulate_points(moved, points),
+                      "move-constructed triangulator");
 
     Triangulator assigned;
     configure(assigned, 1);
     assigned = std::move(moved);
-    require_same_mesh(
-        expected,
-        triangulate_points(assigned, points),
-        "move-assigned triangulator");
+    require_same_mesh(expected, triangulate_points(assigned, points),
+                      "move-assigned triangulator");
 
-    require_invalid(
-        [&] { triangulate_points(assigned, {{0, 0}, {1, 1}}); },
-        "short integer input");
-    require_same_mesh(
-        expected,
-        triangulate_points(assigned, points),
-        "reuse after short-input exception");
+    require_invalid([&] { triangulate_points(assigned, {{0, 0}, {1, 1}}); },
+                    "short integer input");
+    require_same_mesh(expected, triangulate_points(assigned, points),
+                      "reuse after short-input exception");
 
     require_invalid(
         [&] {
@@ -341,18 +276,13 @@ void test_moves_and_exception_recovery() {
             });
         },
         "NaN float input");
-    require_same_mesh(
-        expected,
-        triangulate_points(assigned, points),
-        "reuse after float-input exception");
+    require_same_mesh(expected, triangulate_points(assigned, points),
+                      "reuse after float-input exception");
 }
 
 void test_independent_concurrent_instances() {
     const std::vector<Point> points = support::generate_points(
-        support::Dataset::Uniform,
-        60000,
-        0xc0ac077eULL,
-        1000);
+        support::Dataset::Uniform, 60000, 0xc0ac077eULL, 1000);
     Triangulator serial;
     configure(serial, 1);
     const std::vector<Triangle> expected = triangulate_points(serial, points);
@@ -368,15 +298,13 @@ void test_independent_concurrent_instances() {
                 Triangulator triangulator;
                 configure(triangulator, thread_counts[i]);
                 if (i + 1 == thread_counts.size()) {
-                    TriangulationResult result =
-                        triangulate_full(
-                            triangulator, points, thread_counts[i]);
-                    require(
-                        result.halfedges.size() ==
-                                result.triangles.size() * 3 &&
-                            !result.hull.empty() &&
-                            result.representatives.size() == points.size(),
-                        "concurrent full result omitted auxiliary data");
+                    TriangulationResult result = triangulate_full(
+                        triangulator, points, thread_counts[i]);
+                    require(result.halfedges.size() ==
+                                    result.triangles.size() * 3 &&
+                                !result.hull.empty() &&
+                                result.representatives.size() == points.size(),
+                            "concurrent full result omitted auxiliary data");
                     outputs[i] = std::move(result.triangles);
                 } else {
                     outputs[i] = triangulate_points(triangulator, points);
@@ -395,8 +323,7 @@ void test_independent_concurrent_instances() {
             std::rethrow_exception(exceptions[i]);
         }
         require_same_mesh(
-            expected,
-            outputs[i],
+            expected, outputs[i],
             "independent concurrent instance " + std::to_string(i));
     }
 }

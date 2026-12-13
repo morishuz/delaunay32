@@ -44,8 +44,7 @@ int main() {
     delaunay32::Triangulator triangulator;
     triangulator.set_points(points);
     triangulator.set_constraints(constraints);
-    const delaunay32::TriangulationResult result =
-        triangulator.triangulate();
+    const delaunay32::TriangulationResult result = triangulator.triangulate();
 
     // Draw the mesh first, then draw the constraints over it so the required
     // segments are easy to see in the SVG. Drawing does not change the mesh.
@@ -63,8 +62,8 @@ int main() {
     constraint_style.stroke = "#d85f45";
     constraint_style.stroke_width = 4.0;
     for (const delaunay32::Constraint& constraint : constraints) {
-        svg.draw_line(
-            points[constraint.i0], points[constraint.i1], constraint_style);
+        svg.draw_line(points[constraint.i0], points[constraint.i1],
+                      constraint_style);
     }
 
     delaunay32::extras::SvgPointStyle point_style;

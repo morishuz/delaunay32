@@ -24,9 +24,9 @@
 namespace {
 
 using delaunay32::Point;
+using delaunay32::PolygonDomain;
 using delaunay32::Triangle;
 using delaunay32::extras::Geometry;
-using delaunay32::PolygonDomain;
 
 class GroupedCommaPunctuation : public std::numpunct<char> {
 protected:
@@ -66,9 +66,8 @@ void expect_throws(Function function, const char* message) {
     expect(rejected, message);
 }
 
-std::size_t count_substring(
-    const std::string& text,
-    const std::string& substring) {
+std::size_t count_substring(const std::string& text,
+                            const std::string& substring) {
     std::size_t count = 0;
     std::size_t position = 0;
     while ((position = text.find(substring, position)) != std::string::npos) {
@@ -81,22 +80,21 @@ std::size_t count_substring(
 void validate_geometry_and_svg_overloads() {
     using delaunay32::FloatPoint;
     using namespace delaunay32::extras;
-    const std::vector<Point> points = {
-        {0, 0}, {10, 0}, {10, 10}, {0, 10},
-        {3, 3}, {7, 3}, {7, 7}, {3, 7}};
+    const std::vector<Point> points = {{0, 0}, {10, 0}, {10, 10}, {0, 10},
+                                       {3, 3}, {7, 3},  {7, 7},   {3, 7}};
     std::vector<FloatPoint> floats;
     for (const Point& point : points) {
-        floats.push_back({static_cast<double>(point.x),
-                          static_cast<double>(point.y)});
+        floats.push_back(
+            {static_cast<double>(point.x), static_cast<double>(point.y)});
     }
     PolygonDomain domain{{0, 1, 2, 3, 0}, {{4, 5, 6, 7}}};
     for (unsigned winding = 0; winding < 2; ++winding) {
         for (std::int32_t x = -1; x <= 11; ++x) {
             for (std::int32_t y = -1; y <= 11; ++y) {
                 const bool expected = x > 0 && x < 10 && y > 0 && y < 10 &&
-                    !(x >= 3 && x <= 7 && y >= 3 && y <= 7);
-                expect(point_is_strictly_inside_domain(
-                           Point{x, y}, domain, points) == expected,
+                                      !(x >= 3 && x <= 7 && y >= 3 && y <= 7);
+                expect(point_is_strictly_inside_domain(Point{x, y}, domain,
+                                                       points) == expected,
                        "integer domain query changed at a boundary or hole");
                 expect(point_is_strictly_inside_domain(
                            FloatPoint{static_cast<double>(x),
@@ -123,9 +121,12 @@ void validate_geometry_and_svg_overloads() {
             [&] { svg.draw_triangles(sites, {{0, 1, 99}}); },
             "SVG accepted an invalid triangle index");
         expect_throws<std::invalid_argument>(
-            [&] { svg.draw_polygon(sites, std::vector<std::uint32_t>{0, 99, 2}); },
+            [&] {
+                svg.draw_polygon(sites, std::vector<std::uint32_t>{0, 99, 2});
+            },
             "SVG accepted an invalid ring index");
-        expect(svg.to_svg() == expected, "invalid geometry partially changed SVG");
+        expect(svg.to_svg() == expected,
+               "invalid geometry partially changed SVG");
         return expected;
     };
     expect(draw(points) == draw(floats),
@@ -137,10 +138,9 @@ void validate_disconnected_sampling() {
     using namespace delaunay32::extras;
     PointSampler sampler;
     const std::vector<FloatPoint> points = {
-        {0, 0}, {1, 0}, {1, 1}, {0, 1},
-        {1e6, 0}, {1e6 + 2, 0}, {1e6 + 2, 2}, {1e6, 2},
-        {1e6 + 0.5, 0.5}, {1e6 + 1.5, 0.5},
-        {1e6 + 1.5, 1.5}, {1e6 + 0.5, 1.5}};
+        {0, 0},           {1, 0},           {1, 1},           {0, 1},
+        {1e6, 0},         {1e6 + 2, 0},     {1e6 + 2, 2},     {1e6, 2},
+        {1e6 + 0.5, 0.5}, {1e6 + 1.5, 0.5}, {1e6 + 1.5, 1.5}, {1e6 + 0.5, 1.5}};
     const std::vector<PolygonDomain> domains = {
         {{0, 1, 2, 3}, {}}, {{4, 5, 6, 7}, {{8, 9, 10, 11}}}};
     sampler.set_polygon_interiors(points, domains);
@@ -152,9 +152,11 @@ void validate_disconnected_sampling() {
     std::size_t small_count = 0;
     for (std::size_t i = 0; i < samples.size(); ++i) {
         const FloatPoint& point = samples[i];
-        const bool small = point_is_strictly_inside_domain(point, domains[0], points);
-        expect(small || point_is_strictly_inside_domain(point, domains[1], points),
-               "disconnected sampler returned a boundary, hole, or gap point");
+        const bool small =
+            point_is_strictly_inside_domain(point, domains[0], points);
+        expect(
+            small || point_is_strictly_inside_domain(point, domains[1], points),
+            "disconnected sampler returned a boundary, hole, or gap point");
         small_count += small ? 1U : 0U;
         expect(point.x == repeated[i].x && point.y == repeated[i].y,
                "disconnected sampling is not deterministic");
@@ -173,9 +175,18 @@ void validate_disconnected_sampling() {
 
     // Overlapping boxes in a sparse union exercise the 1/coverage correction.
     sampler.set_polygon_interiors(
-        std::vector<Point>{{0, 0}, {2, 0}, {2, 1}, {0, 1},
-                           {1, 0}, {3, 0}, {3, 1}, {1, 1},
-                           {1000, 0}, {1001, 0}, {1001, 1}, {1000, 1}},
+        std::vector<Point>{{0, 0},
+                           {2, 0},
+                           {2, 1},
+                           {0, 1},
+                           {1, 0},
+                           {3, 0},
+                           {3, 1},
+                           {1, 1},
+                           {1000, 0},
+                           {1001, 0},
+                           {1001, 1},
+                           {1000, 1}},
         {{{0, 1, 2, 3}, {}}, {{4, 5, 6, 7}, {}}, {{8, 9, 10, 11}, {}}});
     std::size_t bins[4] = {};
     for (const FloatPoint& point : sampler.generate_uniform(options)) {
@@ -206,16 +217,18 @@ void validate_sampling_numerical_limits() {
     expect_throws<std::invalid_argument>(
         [&] {
             sampler.set_polygon_interiors(
-                std::vector<FloatPoint>{{-maximum, 0.0}, {maximum, 0.0},
-                                        {maximum, 1.0}, {-maximum, 1.0}},
+                std::vector<FloatPoint>{{-maximum, 0.0},
+                                        {maximum, 0.0},
+                                        {maximum, 1.0},
+                                        {-maximum, 1.0}},
                 {square});
         },
         "overflowing polygon sampling span was accepted");
 
     // Exercise both reciprocal overflow and cell-width underflow. Sanitizers
     // must also see the grid insertion and nearest-neighbor lookup paths.
-    for (const double extent : {1e-310,
-                               std::numeric_limits<double>::denorm_min()}) {
+    for (const double extent :
+         {1e-310, std::numeric_limits<double>::denorm_min()}) {
         sampler.set_bounds({0.0, extent, 0.0, extent});
         BlueNoiseSamplingOptions blue;
         blue.point_count = 8;
@@ -224,8 +237,8 @@ void validate_sampling_numerical_limits() {
                "tiny bounds blue-noise sample count changed");
         for (const FloatPoint& point : samples) {
             expect(std::isfinite(point.x) && std::isfinite(point.y) &&
-                       point.x >= 0.0 && point.x <= extent &&
-                       point.y >= 0.0 && point.y <= extent,
+                       point.x >= 0.0 && point.x <= extent && point.y >= 0.0 &&
+                       point.y <= extent,
                    "tiny bounds produced an invalid sample");
         }
     }
@@ -233,9 +246,10 @@ void validate_sampling_numerical_limits() {
     // A translation must not turn a small, valid domain into a zero-area or
     // wildly oversized region through cancellation in the area calculation.
     for (const double offset : {0.0, 1e10, 1e12}) {
-        const std::vector<FloatPoint> points = {
-            {offset, offset}, {offset + 1.0, offset},
-            {offset + 1.0, offset + 1.0}, {offset, offset + 1.0}};
+        const std::vector<FloatPoint> points = {{offset, offset},
+                                                {offset + 1.0, offset},
+                                                {offset + 1.0, offset + 1.0},
+                                                {offset, offset + 1.0}};
         sampler.set_polygon_interiors(points, {square});
         JitteredGridSamplingOptions jittered;
         jittered.point_count = 10;
@@ -251,9 +265,8 @@ void validate_sampling_numerical_limits() {
 
 void validate_sampling() {
     delaunay32::extras::PointSampler sampler;
-    expect_throws<std::logic_error>(
-        [&] { sampler.generate_uniform(); },
-        "sampling without a region was accepted");
+    expect_throws<std::logic_error>([&] { sampler.generate_uniform(); },
+                                    "sampling without a region was accepted");
     expect_throws<std::logic_error>(
         [&] { sampler.generate_jittered_grid(); },
         "jittered-grid sampling without a region was accepted");
@@ -276,17 +289,14 @@ void validate_sampling() {
     const std::vector<delaunay32::FloatPoint> repeated =
         sampler.generate_uniform(uniform);
     expect(first.size() == 128, "wrong uniform sample count");
-    expect(
-        first.front().x != -50.0 || first.front().y != -20.0,
-        "uniform sampling injected a corner by default");
+    expect(first.front().x != -50.0 || first.front().y != -20.0,
+           "uniform sampling injected a corner by default");
     for (std::size_t i = 0; i < first.size(); ++i) {
-        expect(
-            first[i].x == repeated[i].x && first[i].y == repeated[i].y,
-            "uniform sampling is not deterministic");
-        expect(
-            first[i].x >= -50.0 && first[i].x <= 70.0 &&
-                first[i].y >= -20.0 && first[i].y <= 90.0,
-            "uniform sample is outside bounds");
+        expect(first[i].x == repeated[i].x && first[i].y == repeated[i].y,
+               "uniform sampling is not deterministic");
+        expect(first[i].x >= -50.0 && first[i].x <= 70.0 &&
+                   first[i].y >= -20.0 && first[i].y <= 90.0,
+               "uniform sample is outside bounds");
     }
 
     delaunay32::extras::UniformSamplingOptions corners;
@@ -294,10 +304,9 @@ void validate_sampling() {
     corners.include_bounds_corners = true;
     const std::vector<delaunay32::FloatPoint> with_corners =
         sampler.generate_uniform(corners);
-    expect(
-        with_corners[0].x == -50.0 && with_corners[0].y == -20.0 &&
-            with_corners[2].x == 70.0 && with_corners[2].y == 90.0,
-        "explicit bounds corners were not preserved");
+    expect(with_corners[0].x == -50.0 && with_corners[0].y == -20.0 &&
+               with_corners[2].x == 70.0 && with_corners[2].y == 90.0,
+           "explicit bounds corners were not preserved");
 
     delaunay32::extras::BlueNoiseSamplingOptions blue_noise;
     blue_noise.point_count = 32;
@@ -307,18 +316,14 @@ void validate_sampling() {
         sampler.generate_blue_noise(blue_noise);
     const std::vector<delaunay32::FloatPoint> blue_repeated =
         sampler.generate_blue_noise(blue_noise);
-    expect(
-        blue_first.size() == 32,
-        "wrong bounds blue-noise sample count");
+    expect(blue_first.size() == 32, "wrong bounds blue-noise sample count");
     for (std::size_t i = 0; i < blue_first.size(); ++i) {
-        expect(
-            blue_first[i].x == blue_repeated[i].x &&
-                blue_first[i].y == blue_repeated[i].y,
-            "blue-noise sampling is not deterministic");
-        expect(
-            blue_first[i].x >= -50.0 && blue_first[i].x <= 70.0 &&
-                blue_first[i].y >= -20.0 && blue_first[i].y <= 90.0,
-            "blue-noise sample is outside bounds");
+        expect(blue_first[i].x == blue_repeated[i].x &&
+                   blue_first[i].y == blue_repeated[i].y,
+               "blue-noise sampling is not deterministic");
+        expect(blue_first[i].x >= -50.0 && blue_first[i].x <= 70.0 &&
+                   blue_first[i].y >= -20.0 && blue_first[i].y <= 90.0,
+               "blue-noise sample is outside bounds");
     }
 
     delaunay32::extras::JitteredGridSamplingOptions jittered;
@@ -332,23 +337,19 @@ void validate_sampling() {
     jittered.seed = 20;
     const std::vector<delaunay32::FloatPoint> jittered_other_seed =
         sampler.generate_jittered_grid(jittered);
-    expect(
-        jittered_first.size() == 32,
-        "wrong bounds jittered-grid sample count");
+    expect(jittered_first.size() == 32,
+           "wrong bounds jittered-grid sample count");
     for (std::size_t i = 0; i < jittered_first.size(); ++i) {
-        expect(
-            jittered_first[i].x == jittered_repeated[i].x &&
-                jittered_first[i].y == jittered_repeated[i].y,
-            "jittered-grid sampling is not deterministic");
-        expect(
-            jittered_first[i].x >= -50.0 && jittered_first[i].x <= 70.0 &&
-                jittered_first[i].y >= -20.0 && jittered_first[i].y <= 90.0,
-            "jittered-grid sample is outside bounds");
+        expect(jittered_first[i].x == jittered_repeated[i].x &&
+                   jittered_first[i].y == jittered_repeated[i].y,
+               "jittered-grid sampling is not deterministic");
+        expect(jittered_first[i].x >= -50.0 && jittered_first[i].x <= 70.0 &&
+                   jittered_first[i].y >= -20.0 && jittered_first[i].y <= 90.0,
+               "jittered-grid sample is outside bounds");
     }
-    expect(
-        jittered_first.front().x != jittered_other_seed.front().x ||
-            jittered_first.front().y != jittered_other_seed.front().y,
-        "jittered-grid seed did not change rotation, phase, or jitter");
+    expect(jittered_first.front().x != jittered_other_seed.front().x ||
+               jittered_first.front().y != jittered_other_seed.front().y,
+           "jittered-grid seed did not change rotation, phase, or jitter");
     for (const double jitter : {0.0, 1.0}) {
         for (const std::size_t point_count : {1U, 2U, 31U, 33U, 127U}) {
             jittered.point_count = point_count;
@@ -396,17 +397,16 @@ void validate_sampling() {
     expect_throws<std::invalid_argument>(
         [&] {
             delaunay32::extras::PointSampler invalid;
-            invalid.set_polygon_interiors(
-                polygon_points, std::vector<PolygonDomain>{});
+            invalid.set_polygon_interiors(polygon_points,
+                                          std::vector<PolygonDomain>{});
         },
         "polygon sampling accepted no domains");
 
     sampler.set_bounds({0.0, 1.0, 0.0, 1.0});
     uniform.attempts_per_point = 10000;
     uniform.point_count = 4;
-    expect(
-        sampler.generate_uniform(uniform).size() == 4,
-        "setting bounds did not replace the polygon region");
+    expect(sampler.generate_uniform(uniform).size() == 4,
+           "setting bounds did not replace the polygon region");
 }
 
 void validate_extreme_domain_query() {
@@ -419,14 +419,12 @@ void validate_extreme_domain_query() {
         {low, high},
     };
     const PolygonDomain domain{{0, 1, 2, 3}, {}};
-    expect(
-        delaunay32::extras::point_is_strictly_inside_domain(
-            {0, 0}, domain, points),
-        "extreme signed domain rejected an interior point");
-    expect(
-        !delaunay32::extras::point_is_strictly_inside_domain(
-            {low, 0}, domain, points),
-        "extreme signed domain accepted a boundary point");
+    expect(delaunay32::extras::point_is_strictly_inside_domain({0, 0}, domain,
+                                                               points),
+           "extreme signed domain rejected an interior point");
+    expect(!delaunay32::extras::point_is_strictly_inside_domain({low, 0},
+                                                                domain, points),
+           "extreme signed domain accepted a boundary point");
 
     std::vector<delaunay32::FloatPoint> converted;
     for (const Point& point : points) {
@@ -435,10 +433,9 @@ void validate_extreme_domain_query() {
             static_cast<double>(point.y),
         });
     }
-    expect(
-        converted[0].x == static_cast<double>(low) &&
-            converted[2].x == static_cast<double>(high),
-        "FloatPoint did not exactly retain int32 coordinates");
+    expect(converted[0].x == static_cast<double>(low) &&
+               converted[2].x == static_cast<double>(high),
+           "FloatPoint did not exactly retain int32 coordinates");
     delaunay32::extras::PointSampler sampler;
     sampler.set_polygon_interiors(points, {domain});
     delaunay32::extras::UniformSamplingOptions options;
@@ -446,24 +443,17 @@ void validate_extreme_domain_query() {
     options.seed = 17;
     for (const delaunay32::FloatPoint& sample :
          sampler.generate_uniform(options)) {
-        expect(
-            delaunay32::extras::point_is_strictly_inside_domain(
-                sample, domain, converted),
-            "integer polygon overload lost an extreme coordinate");
+        expect(delaunay32::extras::point_is_strictly_inside_domain(
+                   sample, domain, converted),
+               "integer polygon overload lost an extreme coordinate");
     }
 }
 
 Geometry make_geometry() {
     Geometry geometry;
     geometry.points = {
-        {0, 0},
-        {100, 0},
-        {100, 100},
-        {0, 100},
-        {40, 40},
-        {60, 40},
-        {60, 60},
-        {40, 60},
+        {0, 0},   {100, 0}, {100, 100}, {0, 100},
+        {40, 40}, {60, 40}, {60, 60},   {40, 60},
     };
     geometry.constraints = {{0, 1}};
     geometry.polygon = PolygonDomain{
@@ -473,44 +463,34 @@ Geometry make_geometry() {
     return geometry;
 }
 
-void validate_json_round_trip(
-    const std::string& json_path,
-    const Geometry& geometry) {
-    const std::string encoded =
-        delaunay32::extras::geometry_to_json(geometry);
-    expect(
-        encoded.find("\"points\"") != std::string::npos &&
-            encoded.find("\"constraints\"") != std::string::npos &&
-            encoded.find("\"polygon\"") != std::string::npos,
-        "in-memory JSON omitted geometry fields");
+void validate_json_round_trip(const std::string& json_path,
+                              const Geometry& geometry) {
+    const std::string encoded = delaunay32::extras::geometry_to_json(geometry);
+    expect(encoded.find("\"points\"") != std::string::npos &&
+               encoded.find("\"constraints\"") != std::string::npos &&
+               encoded.find("\"polygon\"") != std::string::npos,
+           "in-memory JSON omitted geometry fields");
     delaunay32::extras::write_geometry_json(json_path, geometry);
     std::ifstream written_input(json_path, std::ios::binary);
     const std::string written{
         std::istreambuf_iterator<char>(written_input),
         std::istreambuf_iterator<char>(),
     };
-    expect(
-        written == encoded,
-        "file and in-memory JSON serialization differ");
-    const Geometry restored =
-        delaunay32::extras::read_geometry_json(json_path);
-    expect(
-        restored.points.size() == geometry.points.size(),
-        "JSON changed point count");
+    expect(written == encoded, "file and in-memory JSON serialization differ");
+    const Geometry restored = delaunay32::extras::read_geometry_json(json_path);
+    expect(restored.points.size() == geometry.points.size(),
+           "JSON changed point count");
     for (std::size_t i = 0; i < geometry.points.size(); ++i) {
-        expect(
-            restored.points[i].x == geometry.points[i].x &&
-                restored.points[i].y == geometry.points[i].y,
-            "JSON changed point coordinates");
+        expect(restored.points[i].x == geometry.points[i].x &&
+                   restored.points[i].y == geometry.points[i].y,
+               "JSON changed point coordinates");
     }
-    expect(
-        restored.constraints.size() == geometry.constraints.size(),
-        "JSON changed constraint count");
+    expect(restored.constraints.size() == geometry.constraints.size(),
+           "JSON changed constraint count");
     expect(restored.polygon.has_value(), "JSON lost polygon");
-    expect(
-        restored.polygon->outer_ring == geometry.polygon->outer_ring &&
-            restored.polygon->holes == geometry.polygon->holes,
-        "JSON changed polygon rings");
+    expect(restored.polygon->outer_ring == geometry.polygon->outer_ring &&
+               restored.polygon->holes == geometry.polygon->holes,
+           "JSON changed polygon rings");
 
     Geometry multi_domain = geometry;
     multi_domain.polygons = {*multi_domain.polygon};
@@ -521,14 +501,12 @@ void validate_json_round_trip(
     expect(
         !restored_multi.polygon.has_value() &&
             restored_multi.polygons.size() == 1 &&
-            restored_multi.polygons[0].holes ==
-                multi_domain.polygons[0].holes,
+            restored_multi.polygons[0].holes == multi_domain.polygons[0].holes,
         "JSON changed multiple polygon domains");
 }
 
-void validate_serialization_locale(
-    const std::string& json_path,
-    const std::string& svg_path) {
+void validate_serialization_locale(const std::string& json_path,
+                                   const std::string& svg_path) {
     Geometry geometry;
     geometry.points = {
         {1234567, -2345678},
@@ -553,14 +531,13 @@ void validate_serialization_locale(
         classic_svg = svg.to_svg();
     }
     {
-        const std::locale grouped_comma(
-            std::locale::classic(), new GroupedCommaPunctuation);
+        const std::locale grouped_comma(std::locale::classic(),
+                                        new GroupedCommaPunctuation);
         const ScopedGlobalLocale changed(grouped_comma);
         std::ostringstream localized;
         localized << 1234567 << ' ' << 1.25;
-        expect(
-            localized.str() == "1.234.567 1,25",
-            "test numeric locale did not apply grouping and decimal comma");
+        expect(localized.str() == "1.234.567 1,25",
+               "test numeric locale did not apply grouping and decimal comma");
 
         const std::string encoded =
             delaunay32::extras::geometry_to_json(geometry);
@@ -575,49 +552,40 @@ void validate_serialization_locale(
         }
         const Geometry decoded_string =
             delaunay32::extras::read_geometry_json(json_path);
-        expect(
-            decoded_string.points.size() == geometry.points.size(),
-            "localized JSON string changed point count");
+        expect(decoded_string.points.size() == geometry.points.size(),
+               "localized JSON string changed point count");
         for (std::size_t i = 0; i < geometry.points.size(); ++i) {
-            expect(
-                decoded_string.points[i].x == geometry.points[i].x &&
-                    decoded_string.points[i].y == geometry.points[i].y,
-                "localized JSON string failed to round-trip coordinates");
+            expect(decoded_string.points[i].x == geometry.points[i].x &&
+                       decoded_string.points[i].y == geometry.points[i].y,
+                   "localized JSON string failed to round-trip coordinates");
         }
         validate_json_round_trip(json_path, geometry);
 
         const std::string generated = svg.to_svg();
-        expect(
-            generated == classic_svg &&
-                generated.find("width=\"1234.500\" height=\"678.250\"") !=
-                    std::string::npos &&
-                generated.find("cx=\"1000.250\" cy=\"234.500\"") !=
-                    std::string::npos,
-            "SVG string serialization depends on the global numeric locale");
+        expect(generated == classic_svg &&
+                   generated.find("width=\"1234.500\" height=\"678.250\"") !=
+                       std::string::npos &&
+                   generated.find("cx=\"1000.250\" cy=\"234.500\"") !=
+                       std::string::npos,
+               "SVG string serialization depends on the global numeric locale");
         svg.render_to_svg(svg_path);
         std::ifstream input(svg_path, std::ios::binary);
         const std::string written{
             std::istreambuf_iterator<char>(input),
             std::istreambuf_iterator<char>(),
         };
-        expect(
-            written == classic_svg,
-            "SVG file serialization depends on the global numeric locale");
-        expect(
-            std::locale() == grouped_comma,
-            "serialization changed the caller's global locale");
+        expect(written == classic_svg,
+               "SVG file serialization depends on the global numeric locale");
+        expect(std::locale() == grouped_comma,
+               "serialization changed the caller's global locale");
     }
-    expect(
-        std::locale() == original,
-        "serialization locale test did not restore the original locale");
+    expect(std::locale() == original,
+           "serialization locale test did not restore the original locale");
 }
 
-void validate_polygon_sampling(
-    Geometry& geometry,
-    std::size_t sample_count) {
+void validate_polygon_sampling(Geometry& geometry, std::size_t sample_count) {
     delaunay32::extras::PointSampler sampler;
-    sampler.set_polygon_interiors(
-        geometry.points, {*geometry.polygon});
+    sampler.set_polygon_interiors(geometry.points, {*geometry.polygon});
     delaunay32::extras::BlueNoiseSamplingOptions options;
     options.point_count = sample_count;
     options.candidates_per_point = 8;
@@ -631,9 +599,8 @@ void validate_polygon_sampling(
     jittered_options.seed = 23;
     const std::vector<delaunay32::FloatPoint> jittered_samples =
         sampler.generate_jittered_grid(jittered_options);
-    expect(
-        jittered_samples.size() == sample_count,
-        "wrong polygon jittered-grid sample count");
+    expect(jittered_samples.size() == sample_count,
+           "wrong polygon jittered-grid sample count");
 
     std::vector<delaunay32::FloatPoint> source;
     source.reserve(geometry.points.size() + samples.size());
@@ -644,25 +611,24 @@ void validate_polygon_sampling(
         });
     }
     for (const delaunay32::FloatPoint& point : samples) {
-        expect(
-            delaunay32::extras::point_is_strictly_inside_domain(
-                point, *geometry.polygon, source),
-            "polygon sampler returned a point outside the domain");
+        expect(delaunay32::extras::point_is_strictly_inside_domain(
+                   point, *geometry.polygon, source),
+               "polygon sampler returned a point outside the domain");
     }
     for (const delaunay32::FloatPoint& point : jittered_samples) {
-        expect(
-            delaunay32::extras::point_is_strictly_inside_domain(
-                point, *geometry.polygon, source),
-            "polygon jittered-grid sampler returned a point outside the domain");
+        expect(delaunay32::extras::point_is_strictly_inside_domain(
+                   point, *geometry.polygon, source),
+               "polygon jittered-grid sampler returned a point outside the "
+               "domain");
     }
     source.insert(source.end(), samples.begin(), samples.end());
     geometry.points = delaunay32::quantize(source).points;
 
-    std::vector<delaunay32::FloatPoint> floating_boundary(
-        source.begin(), source.begin() + 8);
+    std::vector<delaunay32::FloatPoint> floating_boundary(source.begin(),
+                                                          source.begin() + 8);
     delaunay32::extras::PointSampler floating_sampler;
-    floating_sampler.set_polygon_interiors(
-        std::move(floating_boundary), {*geometry.polygon});
+    floating_sampler.set_polygon_interiors(std::move(floating_boundary),
+                                           {*geometry.polygon});
     delaunay32::extras::UniformSamplingOptions uniform;
     uniform.point_count = 16;
     uniform.seed = 13;
@@ -670,13 +636,11 @@ void validate_polygon_sampling(
         floating_sampler.generate_uniform(uniform);
     expect(uniform_samples.size() == 16, "wrong polygon uniform count");
     for (const delaunay32::FloatPoint& point : uniform_samples) {
-        expect(
-            delaunay32::extras::point_is_strictly_inside_domain(
-                point,
-                *geometry.polygon,
-                std::vector<delaunay32::FloatPoint>(
-                    source.begin(), source.begin() + 8)),
-            "uniform polygon sampler returned a point outside the domain");
+        expect(delaunay32::extras::point_is_strictly_inside_domain(
+                   point, *geometry.polygon,
+                   std::vector<delaunay32::FloatPoint>(source.begin(),
+                                                       source.begin() + 8)),
+               "uniform polygon sampler returned a point outside the domain");
     }
 }
 
@@ -700,10 +664,9 @@ void validate_svg_builder(const Geometry& geometry) {
     domain_style.stroke = "#123456";
     domain_style.stroke_width = 2.5;
     svg.draw_polygon(geometry.points, *geometry.polygon, domain_style);
-    svg.draw_triangles(
-        geometry.points,
-        std::vector<delaunay32::Triangle>{{0, 1, 2}},
-        domain_style);
+    svg.draw_triangles(geometry.points,
+                       std::vector<delaunay32::Triangle>{{0, 1, 2}},
+                       domain_style);
 
     delaunay32::extras::SvgLineStyle line_style;
     line_style.stroke = "red";
@@ -714,29 +677,24 @@ void validate_svg_builder(const Geometry& geometry) {
     point_style.fill = "blue";
     point_style.radius = 4.0;
     svg.draw_points(geometry.points, point_style);
-    svg.draw_points(
-        std::vector<delaunay32::FloatPoint>{{0.5F, 0.25F}}, point_style);
+    svg.draw_points(std::vector<delaunay32::FloatPoint>{{0.5F, 0.25F}},
+                    point_style);
     svg.draw_text("mesh <&>", 12.0, 24.0);
 
     const std::string generated = svg.to_svg();
-    expect(
-        generated.find("fill-rule=\"evenodd\"") != std::string::npos,
-        "SVG polygon did not use the even-odd fill rule");
-    expect(
-        generated.find("<line") != std::string::npos,
-        "SVG line primitive is missing");
-    expect(
-        generated.find("mesh &lt;&amp;&gt;") != std::string::npos,
-        "SVG text was not escaped");
+    expect(generated.find("fill-rule=\"evenodd\"") != std::string::npos,
+           "SVG polygon did not use the even-odd fill rule");
+    expect(generated.find("<line") != std::string::npos,
+           "SVG line primitive is missing");
+    expect(generated.find("mesh &lt;&amp;&gt;") != std::string::npos,
+           "SVG text was not escaped");
 
     delaunay32::extras::Svg transformed(100.0, 100.0);
     transformed.set_transform(2.0, -3.0, 5.0, 90.0);
     transformed.draw_point(10.0, 20.0);
     const std::string exact = transformed.to_svg();
-    expect(
-        exact.find("cx=\"25.000\" cy=\"30.000\"") !=
-            std::string::npos,
-        "SVG explicit transform was not applied");
+    expect(exact.find("cx=\"25.000\" cy=\"30.000\"") != std::string::npos,
+           "SVG explicit transform was not applied");
 
     bool invalid_index_rejected = false;
     try {
@@ -749,12 +707,7 @@ void validate_svg_builder(const Geometry& geometry) {
 
 void validate_colored_triangles() {
     const std::vector<Point> points = {
-        {0, 0},
-        {10, 0},
-        {0, 10},
-        {10, 10},
-        {-10, 0},
-        {0, -10},
+        {0, 0}, {10, 0}, {0, 10}, {10, 10}, {-10, 0}, {0, -10},
     };
     const std::vector<Triangle> triangles = {
         {0, 1, 2},
@@ -774,30 +727,23 @@ void validate_colored_triangles() {
     colored.set_transform(1.0, 1.0);
     colored.draw_colored_triangles(points, triangles, style);
     const std::string generated = colored.to_svg();
-    expect(
-        count_substring(generated, "fill=\"#aa000080\"") == 1 &&
-            count_substring(
-                generated, "fill=\"rgb(0 170 0 / 50%)\"") == 1,
-        "SVG edge-neighbor coloring did not use both palette colors");
-    expect(
-        generated.find(
-            "M 0.000 0.000 L 10.000 0.000 L 0.000 10.000 Z M "
-            "0.000 0.000 L -10.000 0.000 L 0.000 -10.000 Z") !=
-            std::string::npos,
-        "SVG vertex-only neighbors did not retain their shared color");
-    expect(
-        generated.find("fill=\"#ffffff80\"") != std::string::npos &&
-            generated.find("stroke=\"#0000ff80\"") !=
-                std::string::npos,
-        "SVG alpha-bearing color strings were not preserved");
+    expect(count_substring(generated, "fill=\"#aa000080\"") == 1 &&
+               count_substring(generated, "fill=\"rgb(0 170 0 / 50%)\"") == 1,
+           "SVG edge-neighbor coloring did not use both palette colors");
+    expect(generated.find("M 0.000 0.000 L 10.000 0.000 L 0.000 10.000 Z M "
+                          "0.000 0.000 L -10.000 0.000 L 0.000 -10.000 Z") !=
+               std::string::npos,
+           "SVG vertex-only neighbors did not retain their shared color");
+    expect(generated.find("fill=\"#ffffff80\"") != std::string::npos &&
+               generated.find("stroke=\"#0000ff80\"") != std::string::npos,
+           "SVG alpha-bearing color strings were not preserved");
 
     delaunay32::extras::Svg repeated(200.0, 200.0);
     repeated.set_background("#ffffff80");
     repeated.set_transform(1.0, 1.0);
     repeated.draw_colored_triangles(points, triangles, style);
-    expect(
-        repeated.to_svg() == generated,
-        "SVG edge-neighbor coloring is not deterministic");
+    expect(repeated.to_svg() == generated,
+           "SVG edge-neighbor coloring is not deterministic");
 
     std::vector<delaunay32::FloatPoint> float_points;
     float_points.reserve(points.size());
@@ -809,10 +755,8 @@ void validate_colored_triangles() {
     }
     delaunay32::extras::Svg float_svg(200.0, 200.0);
     float_svg.draw_colored_triangles(float_points, triangles, style);
-    expect(
-        float_svg.to_svg().find("rgb(0 170 0 / 50%)") !=
-            std::string::npos,
-        "SVG colored triangle float overload lost the palette");
+    expect(float_svg.to_svg().find("rgb(0 170 0 / 50%)") != std::string::npos,
+           "SVG colored triangle float overload lost the palette");
 
     const std::vector<Triangle> color_cycle = {
         {0, 1, 2},
@@ -824,8 +768,7 @@ void validate_colored_triangles() {
     expect_throws<std::invalid_argument>(
         [&] {
             delaunay32::extras::Svg invalid(100.0, 100.0);
-            invalid.draw_colored_triangles(
-                points, color_cycle, empty_palette);
+            invalid.draw_colored_triangles(points, color_cycle, empty_palette);
         },
         "SVG accepted an empty triangle color palette");
 
@@ -834,8 +777,8 @@ void validate_colored_triangles() {
     expect_throws<std::invalid_argument>(
         [&] {
             delaunay32::extras::Svg invalid(100.0, 100.0);
-            invalid.draw_colored_triangles(
-                points, color_cycle, duplicate_palette);
+            invalid.draw_colored_triangles(points, color_cycle,
+                                           duplicate_palette);
         },
         "SVG accepted duplicate triangle palette colors");
 
@@ -850,14 +793,13 @@ void validate_colored_triangles() {
     std::string insufficient_message;
     try {
         delaunay32::extras::Svg invalid(100.0, 100.0);
-        invalid.draw_colored_triangles(
-            points, four_clique, insufficient_palette);
+        invalid.draw_colored_triangles(points, four_clique,
+                                       insufficient_palette);
     } catch (const std::invalid_argument& error) {
         insufficient_message = error.what();
     }
     expect(
-        insufficient_message.find("contains 3 colors") !=
-                std::string::npos &&
+        insufficient_message.find("contains 3 colors") != std::string::npos &&
             insufficient_message.find("at least 4 unique colors") !=
                 std::string::npos,
         "SVG insufficient palette error did not explain the four-color "
@@ -878,11 +820,9 @@ void validate_colored_triangles() {
     delaunay32::extras::Svg four_colors(100.0, 100.0);
     delaunay32::extras::SvgTriangleColorStyle guaranteed_palette;
     guaranteed_palette.palette = {"red", "blue", "green", "yellow"};
-    four_colors.draw_colored_triangles(
-        points, four_clique, guaranteed_palette);
-    expect(
-        four_colors.to_svg().find("<path") != std::string::npos,
-        "SVG four-color triangle palette did not render");
+    four_colors.draw_colored_triangles(points, four_clique, guaranteed_palette);
+    expect(four_colors.to_svg().find("<path") != std::string::npos,
+           "SVG four-color triangle palette did not render");
 }
 
 }  // namespace
@@ -909,16 +849,15 @@ int main(int argc, char** argv) {
         triangulator.set_points(geometry.points);
         const std::vector<delaunay32::Triangle> ordinary =
             triangulator.triangulate().triangles;
-        delaunay32::extras::write_mesh_svg(
-            argv[2], geometry.points, ordinary);
+        delaunay32::extras::write_mesh_svg(argv[2], geometry.points, ordinary);
         expect_svg(argv[2]);
 
         triangulator.set_points(geometry.points);
         triangulator.set_polygons({*geometry.polygon});
         const std::vector<delaunay32::Triangle> polygon =
             triangulator.triangulate().triangles;
-        delaunay32::extras::write_polygon_mesh_svg(
-            argv[3], geometry.points, *geometry.polygon, polygon);
+        delaunay32::extras::write_polygon_mesh_svg(argv[3], geometry.points,
+                                                   *geometry.polygon, polygon);
         expect_svg(argv[3]);
         std::cout << "extras validation passed\n";
         return 0;

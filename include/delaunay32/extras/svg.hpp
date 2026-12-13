@@ -45,14 +45,8 @@ struct SvgTriangleColorStyle {
     // Smaller palettes are accepted when the mesh permits them. Four unique
     // colors guarantee a result for a manifold triangle mesh.
     std::vector<std::string> palette = {
-        "#d8eee7",
-        "#d9e7f3",
-        "#f1e2a8",
-        "#e6def0",
-        "#cce7ec",
-        "#e5ebc8",
-        "#f0d9cf",
-        "#d8e5d5",
+        "#d8eee7", "#d9e7f3", "#f1e2a8", "#e6def0",
+        "#cce7ec", "#e5ebc8", "#f0d9cf", "#d8e5d5",
     };
     std::string stroke = "#344044";
     double stroke_width = 1.0;
@@ -93,90 +87,59 @@ public:
 
     // Maps world coordinates directly to SVG canvas coordinates:
     // (x * x_scale + x_offset, y * y_scale + y_offset).
-    Svg& set_transform(
-        double x_scale,
-        double y_scale,
-        double x_offset = 0.0,
-        double y_offset = 0.0);
+    Svg& set_transform(double x_scale, double y_scale, double x_offset = 0.0,
+                       double y_offset = 0.0);
 
-    Svg& draw_point(
-        double x,
-        double y,
-        const SvgPointStyle& style = {});
-    Svg& draw_point(
-        const Point& point,
-        const SvgPointStyle& style = {});
-    Svg& draw_point(
-        const FloatPoint& point,
-        const SvgPointStyle& style = {});
+    Svg& draw_point(double x, double y, const SvgPointStyle& style = {});
+    Svg& draw_point(const Point& point, const SvgPointStyle& style = {});
+    Svg& draw_point(const FloatPoint& point, const SvgPointStyle& style = {});
 
-    Svg& draw_line(
-        double x0,
-        double y0,
-        double x1,
-        double y1,
-        const SvgLineStyle& style = {});
-    Svg& draw_line(
-        const Point& first,
-        const Point& second,
-        const SvgLineStyle& style = {});
-    Svg& draw_line(
-        const FloatPoint& first,
-        const FloatPoint& second,
-        const SvgLineStyle& style = {});
+    Svg& draw_line(double x0, double y0, double x1, double y1,
+                   const SvgLineStyle& style = {});
+    Svg& draw_line(const Point& first, const Point& second,
+                   const SvgLineStyle& style = {});
+    Svg& draw_line(const FloatPoint& first, const FloatPoint& second,
+                   const SvgLineStyle& style = {});
 
-    Svg& draw_points(
-        const std::vector<Point>& points,
-        const SvgPointStyle& style = {});
-    Svg& draw_points(
-        const std::vector<FloatPoint>& points,
-        const SvgPointStyle& style = {});
+    Svg& draw_points(const std::vector<Point>& points,
+                     const SvgPointStyle& style = {});
+    Svg& draw_points(const std::vector<FloatPoint>& points,
+                     const SvgPointStyle& style = {});
 
     // A ring's closing edge is implicit. The PolygonDomain overload draws its
     // outer ring and holes as one even-odd path.
-    Svg& draw_polygon(
-        const std::vector<Point>& points,
-        const std::vector<std::uint32_t>& ring,
-        const SvgShapeStyle& style = {});
-    Svg& draw_polygon(
-        const std::vector<FloatPoint>& points,
-        const std::vector<std::uint32_t>& ring,
-        const SvgShapeStyle& style = {});
-    Svg& draw_polygon(
-        const std::vector<Point>& points,
-        const PolygonDomain& domain,
-        const SvgShapeStyle& style = {});
-    Svg& draw_polygon(
-        const std::vector<FloatPoint>& points,
-        const PolygonDomain& domain,
-        const SvgShapeStyle& style = {});
+    Svg& draw_polygon(const std::vector<Point>& points,
+                      const std::vector<std::uint32_t>& ring,
+                      const SvgShapeStyle& style = {});
+    Svg& draw_polygon(const std::vector<FloatPoint>& points,
+                      const std::vector<std::uint32_t>& ring,
+                      const SvgShapeStyle& style = {});
+    Svg& draw_polygon(const std::vector<Point>& points,
+                      const PolygonDomain& domain,
+                      const SvgShapeStyle& style = {});
+    Svg& draw_polygon(const std::vector<FloatPoint>& points,
+                      const PolygonDomain& domain,
+                      const SvgShapeStyle& style = {});
 
-    Svg& draw_triangles(
-        const std::vector<Point>& points,
-        const std::vector<Triangle>& triangles,
-        const SvgShapeStyle& style = {});
-    Svg& draw_triangles(
-        const std::vector<FloatPoint>& points,
-        const std::vector<Triangle>& triangles,
-        const SvgShapeStyle& style = {});
+    Svg& draw_triangles(const std::vector<Point>& points,
+                        const std::vector<Triangle>& triangles,
+                        const SvgShapeStyle& style = {});
+    Svg& draw_triangles(const std::vector<FloatPoint>& points,
+                        const std::vector<Triangle>& triangles,
+                        const SvgShapeStyle& style = {});
 
     // Assigns different palette entries to triangles that share an indexed
     // edge. Triangles that meet only at one point are not adjacent.
-    Svg& draw_colored_triangles(
-        const std::vector<Point>& points,
-        const std::vector<Triangle>& triangles,
-        const SvgTriangleColorStyle& style = {});
-    Svg& draw_colored_triangles(
-        const std::vector<FloatPoint>& points,
-        const std::vector<Triangle>& triangles,
-        const SvgTriangleColorStyle& style = {});
+    Svg& draw_colored_triangles(const std::vector<Point>& points,
+                                const std::vector<Triangle>& triangles,
+                                const SvgTriangleColorStyle& style = {});
+    Svg& draw_colored_triangles(const std::vector<FloatPoint>& points,
+                                const std::vector<Triangle>& triangles,
+                                const SvgTriangleColorStyle& style = {});
 
     // Text positions are canvas coordinates and do not affect auto-fitting.
-    Svg& draw_text(
-        std::string text,
-        double x,
-        double y,
-        const SvgTextStyle& style = {});
+    Svg& draw_text(std::string text, double x, double y,
+                   const SvgTextStyle& style = {});
 
     std::string to_svg() const;
     void render_to_svg(const std::string& output_path) const;
@@ -190,21 +153,18 @@ private:
 
 // Opinionated one-call visualizations retained for simple diagnostics. Use
 // Svg directly when layout or styling needs to be customized.
-void write_mesh_svg(
-    const std::string& output_path,
-    const std::vector<Point>& points,
-    const std::vector<Triangle>& triangles);
+void write_mesh_svg(const std::string& output_path,
+                    const std::vector<Point>& points,
+                    const std::vector<Triangle>& triangles);
 
-void write_mesh_svg(
-    const std::string& output_path,
-    const std::vector<FloatPoint>& points,
-    const std::vector<Triangle>& triangles,
-    const QuantizationReport& report);
+void write_mesh_svg(const std::string& output_path,
+                    const std::vector<FloatPoint>& points,
+                    const std::vector<Triangle>& triangles,
+                    const QuantizationReport& report);
 
-void write_polygon_mesh_svg(
-    const std::string& output_path,
-    const std::vector<Point>& points,
-    const PolygonDomain& domain,
-    const std::vector<Triangle>& triangles);
+void write_polygon_mesh_svg(const std::string& output_path,
+                            const std::vector<Point>& points,
+                            const PolygonDomain& domain,
+                            const std::vector<Triangle>& triangles);
 
 }  // namespace delaunay32::extras

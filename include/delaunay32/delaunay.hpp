@@ -53,8 +53,8 @@ enum class PolygonErrorKind {
     DisconnectedInterior,  // Ring contacts cut the interior into parts.
     HoleOutsideOuterRing,
     NestedHoles,
-    PolygonsOverlap,       // Interiors overlap an earlier polygon.
-    CoordinateRange,       // The polygon spans more than the supported range.
+    PolygonsOverlap,  // Interiors overlap an earlier polygon.
+    CoordinateRange,  // The polygon spans more than the supported range.
 };
 
 // A vertex, or the edge starting there, as listed in set_polygons() input.

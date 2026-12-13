@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-#include "triangulator_impl.hpp"
 #include "predicates.hpp"
+#include "triangulator_impl.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -69,20 +69,16 @@ namespace detail {
 namespace {
 
 template <typename UnsignedWide>
-bool product_fits(
-    UnsignedWide lift_bound,
-    UnsignedWide factor,
-    UnsignedWide limit) noexcept {
+bool product_fits(UnsignedWide lift_bound, UnsignedWide factor,
+                  UnsignedWide limit) noexcept {
     return factor == 0 || lift_bound <= limit / factor;
 }
 
 // Inner in-circle products and the completed determinant have different
 // worst cases for thin domains, so both bounds must fit.
 template <typename UnsignedWide>
-bool predicates_fit_limit(
-    UnsignedWide sx,
-    UnsignedWide sy,
-    UnsignedWide limit) noexcept {
+bool predicates_fit_limit(UnsignedWide sx, UnsignedWide sy,
+                          UnsignedWide limit) noexcept {
     const UnsignedWide lift_bound = sx * sx + sy * sy;
     return product_fits(lift_bound, 2U * std::max(sx, sy), limit) &&
            product_fits(lift_bound, 6U * sx * sy, limit);
@@ -90,12 +86,12 @@ bool predicates_fit_limit(
 
 }  // namespace
 
-PredicateWidth predicate_width_for_spans(
-    std::uint64_t x_span,
-    std::uint64_t y_span) noexcept {
+PredicateWidth predicate_width_for_spans(std::uint64_t x_span,
+                                         std::uint64_t y_span) noexcept {
 #if defined(__SIZEOF_INT128__)
     using UnsignedWide = __uint128_t;
-    constexpr std::uint64_t kMaxSpan = std::numeric_limits<std::uint32_t>::max();
+    constexpr std::uint64_t kMaxSpan =
+        std::numeric_limits<std::uint32_t>::max();
 #else
     using UnsignedWide = std::uint64_t;
     constexpr std::uint64_t kMaxSpan = 65535U;
@@ -125,9 +121,8 @@ PredicateWidth predicate_width_for_spans(
     return PredicateWidth::Unsupported;
 }
 
-bool int64_wide_intermediates_for_spans(
-    std::uint64_t x_span,
-    std::uint64_t y_span) noexcept {
+bool int64_wide_intermediates_for_spans(std::uint64_t x_span,
+                                        std::uint64_t y_span) noexcept {
 #if defined(__SIZEOF_INT128__)
     if (x_span > std::numeric_limits<std::uint32_t>::max() ||
         y_span > std::numeric_limits<std::uint32_t>::max()) {
@@ -136,8 +131,7 @@ bool int64_wide_intermediates_for_spans(
     const __uint128_t sx = x_span;
     const __uint128_t sy = y_span;
     return product_fits(
-        sx * sx + sy * sy,
-        2U * std::max(sx, sy),
+        sx * sx + sy * sy, 2U * std::max(sx, sy),
         static_cast<__uint128_t>(std::numeric_limits<std::int64_t>::max()));
 #else
     (void)x_span;
@@ -161,13 +155,13 @@ std::size_t Triangulator::Impl::planned_threads(std::size_t point_count) const {
 
 void Triangulator::Impl::load_int_points(const std::vector<Point>& points) {
     points_.resize(points.size());
-    for_slices(points_.size(), [&](std::size_t first, std::size_t last,
-                                   std::size_t) {
-        for (std::size_t i = first; i < last; ++i) {
-            points_[i] = {
-                points[i].x, points[i].y, static_cast<std::uint32_t>(i), 0};
-        }
-    });
+    for_slices(points_.size(),
+               [&](std::size_t first, std::size_t last, std::size_t) {
+                   for (std::size_t i = first; i < last; ++i) {
+                       points_[i] = {points[i].x, points[i].y,
+                                     static_cast<std::uint32_t>(i), 0};
+                   }
+               });
     update_bounds();
 }
 
@@ -188,15 +182,15 @@ void Triangulator::Impl::update_bounds() {
         bounds.max_y = std::max(bounds.max_y, other.max_y);
     };
     std::vector<Bounds> partial(planned_threads(points_.size()), empty);
-    for_slices(points_.size(), [&](std::size_t first, std::size_t last,
-                                   std::size_t worker) {
-        Bounds bounds = empty;
-        for (std::size_t i = first; i < last; ++i) {
-            const Site& p = points_[i];
-            include(bounds, {p.x, p.x, p.y, p.y});
-        }
-        partial[worker] = bounds;
-    });
+    for_slices(points_.size(),
+               [&](std::size_t first, std::size_t last, std::size_t worker) {
+                   Bounds bounds = empty;
+                   for (std::size_t i = first; i < last; ++i) {
+                       const Site& p = points_[i];
+                       include(bounds, {p.x, p.x, p.y, p.y});
+                   }
+                   partial[worker] = bounds;
+               });
     Bounds total = empty;
     for (const Bounds& bounds : partial) {
         include(total, bounds);
@@ -245,8 +239,7 @@ void Triangulator::Impl::require_ready_problem() const {
     }
 }
 
-void Triangulator::Impl::set_constraints(
-    std::vector<Constraint> constraints) {
+void Triangulator::Impl::set_constraints(std::vector<Constraint> constraints) {
     require_ready_problem();
     for (const Constraint constraint : constraints) {
         if (constraint.i0 >= input_point_count_ ||
@@ -255,15 +248,13 @@ void Triangulator::Impl::set_constraints(
                 "constraint endpoint is outside the point array");
         }
         if (constraint.i0 == constraint.i1) {
-            throw std::invalid_argument(
-                "constraint endpoints are coincident");
+            throw std::invalid_argument("constraint endpoints are coincident");
         }
     }
     constraints_.segments = std::move(constraints);
 }
 
-void Triangulator::Impl::set_polygons(
-    std::vector<PolygonDomain> polygons) {
+void Triangulator::Impl::set_polygons(std::vector<PolygonDomain> polygons) {
     require_ready_problem();
     constraints_.polygons = std::move(polygons);
 }
@@ -274,9 +265,9 @@ TriangulationResult Triangulator::Impl::triangulate() {
     // recovery mutate the loaded sites and edge arena in place.
     problem_ready_ = false;
 
-    const bool need_representatives =
-        result_detail_ == ResultDetail::Full ||
-        !constraints_.segments.empty() || !constraints_.polygons.empty();
+    const bool need_representatives = result_detail_ == ResultDetail::Full ||
+                                      !constraints_.segments.empty() ||
+                                      !constraints_.polygons.empty();
     std::vector<std::uint32_t> representatives;
     std::vector<PolygonError> polygon_errors;
     if (constraints_.polygons.empty()) {
@@ -295,20 +286,22 @@ TriangulationResult Triangulator::Impl::triangulate() {
 
     if (!constraints_.segments.empty() || !constraints_.polygons.empty()) {
         build_constraint_indices(representatives, input_point_count_);
-        auto domains = detail::validate_polygons(
-            points_, constraints_.original_to_site, constraints_.polygons,
-            polygon_errors);
+        auto domains =
+            detail::validate_polygons(points_, constraints_.original_to_site,
+                                      constraints_.polygons, polygon_errors);
         if (strict_polygons_ && !polygon_errors.empty()) {
             throw PolygonValidationError(std::move(polygon_errors));
         }
         // Points that only skipped polygons list must not end up inside the
         // remaining ones. If none remain there is no mesh to protect.
         if (!polygon_errors.empty() && !domains.empty()) {
-            // Rebuilding renumbers sites, so rings hold input indices meanwhile.
+            // Rebuilding renumbers sites, so rings hold input indices
+            // meanwhile.
             const auto remap = [&](const auto& site_of) {
                 for (auto& rings : domains) {
                     for (auto& ring : rings) {
-                        for (std::uint32_t& site : ring) site = site_of(site);
+                        for (std::uint32_t& site : ring)
+                            site = site_of(site);
                     }
                 }
             };
@@ -339,7 +332,8 @@ TriangulationResult Triangulator::Impl::triangulate() {
                 }
             }
         }
-        if (!degenerate) recover_constraints(combined);
+        if (!degenerate)
+            recover_constraints(combined);
         // With every polygon skipped this excludes all faces.
         if (!degenerate && !constraints_.polygons.empty()) {
             mark_polygon_excluded_faces(domains);
@@ -347,9 +341,11 @@ TriangulationResult Triangulator::Impl::triangulate() {
     }
 
     if (result_detail_ == ResultDetail::Full) {
-        if (!degenerate) finish_full_export();
+        if (!degenerate)
+            finish_full_export();
     } else {
-        if (!degenerate) finish_triangle_export();
+        if (!degenerate)
+            finish_triangle_export();
         representatives.clear();
         halfedges_out_.clear();
         hull_out_.clear();
@@ -378,13 +374,11 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
         throw std::invalid_argument(
             "coordinate spans exceed exact predicate range");
     }
-    const bool wide_predicates =
-        predicate_width == PredicateWidth::Int128;
+    const bool wide_predicates = predicate_width == PredicateWidth::Int128;
     int64_wide_intermediates_ =
-        wide_predicates &&
-        detail::int64_wide_intermediates_for_spans(
-            static_cast<std::uint64_t>(x_span),
-            static_cast<std::uint64_t>(y_span));
+        wide_predicates && detail::int64_wide_intermediates_for_spans(
+                               static_cast<std::uint64_t>(x_span),
+                               static_cast<std::uint64_t>(y_span));
     const std::uint64_t maximum_span =
         static_cast<std::uint64_t>(std::max(x_span, y_span));
     std::uint32_t morton_shift = 0;
@@ -410,8 +404,7 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
             if (!wide_predicates) {
                 point.lift = x * x + y * y;
             }
-            morton_keys_[i] =
-                morton_code(x >> morton_shift, y >> morton_shift);
+            morton_keys_[i] = morton_code(x >> morton_shift, y >> morton_shift);
             maximum_key = std::max(maximum_key, morton_keys_[i]);
         }
         maximum_keys[worker] = maximum_key;
@@ -432,10 +425,9 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
         return last;
     };
     const auto sort_group = [&](std::size_t first, std::size_t last) {
-        std::sort(
-            points_.begin() + static_cast<std::ptrdiff_t>(first),
-            points_.begin() + static_cast<std::ptrdiff_t>(last),
-            SiteLessXY{});
+        std::sort(points_.begin() + static_cast<std::ptrdiff_t>(first),
+                  points_.begin() + static_cast<std::ptrdiff_t>(last),
+                  SiteLessXY{});
     };
     std::size_t duplicate_group = points_.size();
     for (std::size_t first = 0;
@@ -514,9 +506,9 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
     }
     // A lowered test limit also caps the physical allocation, so sanitizer
     // runs detect a write past a partially filled final edge block.
-    const std::size_t edge_capacity = std::min(
-        point_count * detail::EdgeArena::kDartsPerPoint,
-        detail::EdgeArena::test_dart_limit);
+    const std::size_t edge_capacity =
+        std::min(point_count * detail::EdgeArena::kDartsPerPoint,
+                 detail::EdgeArena::test_dart_limit);
     arena_.capacity_limit = edge_capacity;
     if (arena_.origin.size() < edge_capacity) {
         arena_.resize(edge_capacity);
@@ -526,11 +518,10 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
     bool serial_build = effective_threads == 1;
     if (!serial_build) {
         try {
-            hull = wide_predicates
-                       ? build_parallel<true>(
-                             effective_threads, *worker_team_)
-                       : build_parallel<false>(
-                             effective_threads, *worker_team_);
+            hull =
+                wide_predicates
+                    ? build_parallel<true>(effective_threads, *worker_team_)
+                    : build_parallel<false>(effective_threads, *worker_team_);
         } catch (const detail::ParallelEdgeArenaExhausted&) {
             // The parallel arena deliberately cannot grow while workers hold
             // indices into it. Discard the partial topology and rebuild using
@@ -543,20 +534,17 @@ PredicateWidth Triangulator::Impl::build_loaded_topology(
         }
     }
     if (serial_build) {
-        hull = wide_predicates
-                   ? build_morton_range<true>(0, point_count)
-                   : build_morton_range<false>(0, point_count);
-        arena_.ranges.push_back(
-            {0, static_cast<std::uint32_t>(arena_.count)});
+        hull = wide_predicates ? build_morton_range<true>(0, point_count)
+                               : build_morton_range<false>(0, point_count);
+        arena_.ranges.push_back({0, static_cast<std::uint32_t>(arena_.count)});
     }
     arena_.number_ranges();
     outer_seed_ = sym(hull.x.left_outer);
     return predicate_width;
 }
 
-void Triangulator::Impl::sort_points_morton(
-    std::size_t thread_count,
-    std::uint32_t maximum_key) {
+void Triangulator::Impl::sort_points_morton(std::size_t thread_count,
+                                            std::uint32_t maximum_key) {
     // Stable LSD radix sort with at most three passes of at most 11 bits.
     unsigned key_bits = 1;
     while (key_bits < 32 && (maximum_key >> key_bits) != 0) {
@@ -579,12 +567,10 @@ void Triangulator::Impl::sort_points_morton(
     // contiguous input slices, so assigning offsets in worker order preserves
     // the input order within every bucket.
     const auto run = [&](std::size_t worker_index) {
-        const std::size_t first =
-            points_.size() * worker_index / worker_count;
+        const std::size_t first = points_.size() * worker_index / worker_count;
         const std::size_t last =
             points_.size() * (worker_index + 1) / worker_count;
-        std::uint32_t* counts =
-            sort_counts_.data() + worker_index * radix_size;
+        std::uint32_t* counts = sort_counts_.data() + worker_index * radix_size;
 
         for (unsigned pass = 0; pass < pass_count; ++pass) {
             std::fill(counts, counts + radix_size, 0);
@@ -605,8 +591,7 @@ void Triangulator::Impl::sort_points_morton(
             if (worker_index == 0) {
                 std::uint32_t offset = 0;
                 for (std::size_t bucket = 0; bucket < radix_size; ++bucket) {
-                    for (std::size_t worker = 0;
-                         worker < worker_count;
+                    for (std::size_t worker = 0; worker < worker_count;
                          ++worker) {
                         std::uint32_t& count =
                             sort_counts_[worker * radix_size + bucket];
@@ -634,9 +619,8 @@ void Triangulator::Impl::sort_points_morton(
     }
 }
 
-std::uint32_t Triangulator::Impl::morton_code(
-    std::uint32_t x,
-    std::uint32_t y) {
+std::uint32_t Triangulator::Impl::morton_code(std::uint32_t x,
+                                              std::uint32_t y) {
     const auto spread = [](std::uint32_t value) {
         value &= 0x0000ffffU;
         value = (value | (value << 8U)) & 0x00ff00ffU;
@@ -660,12 +644,14 @@ bool Triangulator::Impl::drop_skipped_points(
     }
     for (const bool mark : {true, false}) {
         for (std::size_t p = 0; p < skipped.size(); ++p) {
-            if (skipped[p] != mark) continue;
+            if (skipped[p] != mark)
+                continue;
             const PolygonDomain& polygon = constraints_.polygons[p];
             for (std::uint32_t r = 0; r <= polygon.holes.size(); ++r) {
                 for (const std::uint32_t index :
                      detail::listed_ring(polygon, r)) {
-                    if (index < dropped.size()) dropped[index] = mark;
+                    if (index < dropped.size())
+                        dropped[index] = mark;
                 }
             }
         }
@@ -677,16 +663,20 @@ bool Triangulator::Impl::drop_skipped_points(
     for (std::size_t i = 0; i < dropped.size(); ++i) {
         // Points dropped before the build have no site.
         const std::uint32_t site = topology_built
-            ? constraints_.original_to_site[i] : static_cast<std::uint32_t>(i);
-        if (!dropped[i] && site != kDeletedEdge) keep[site] = true;
+                                       ? constraints_.original_to_site[i]
+                                       : static_cast<std::uint32_t>(i);
+        if (!dropped[i] && site != kDeletedEdge)
+            keep[site] = true;
     }
     std::size_t kept = 0;
     for (std::size_t i = 0; i < points_.size(); ++i) {
-        if (keep[i]) points_[kept++] = points_[i];
+        if (keep[i])
+            points_[kept++] = points_[i];
     }
     const bool changed = kept != points_.size();
     points_.resize(kept);
-    if (changed) update_bounds();
+    if (changed)
+        update_bounds();
     return changed;
 }
 

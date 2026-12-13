@@ -57,8 +57,7 @@ struct QuantizationResult {
     QuantizationReport report;
 };
 
-QuantizationResult quantize(
-    const std::vector<FloatPoint>& points,
-    const QuantizationOptions& options = {});
+QuantizationResult quantize(const std::vector<FloatPoint>& points,
+                            const QuantizationOptions& options = {});
 
 }  // namespace delaunay32

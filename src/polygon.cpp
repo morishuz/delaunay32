@@ -25,8 +25,7 @@ namespace {
 using SiteIndex = std::uint32_t;
 using Sites = std::vector<Site>;
 
-std::int64_t orient(
-    const Sites& sites, SiteIndex a, SiteIndex b, SiteIndex c) {
+std::int64_t orient(const Sites& sites, SiteIndex a, SiteIndex b, SiteIndex c) {
     return detail::orient(sites[a], sites[b], sites[c]);
 }
 
@@ -79,8 +78,7 @@ class BoxIndex {
 public:
     BoxIndex(const Sites& sites, const Ring& ring)
         : BoxIndex(ring.size(), [&](std::size_t i) {
-              return edge_bounds(
-                  sites, ring[i], ring[(i + 1) % ring.size()]);
+              return edge_bounds(sites, ring[i], ring[(i + 1) % ring.size()]);
           }) {}
 
     // Indexes any nonempty sequence of boxes.
@@ -95,10 +93,8 @@ public:
     }
 
     template <typename Predicate>
-    bool any_overlap(
-        const EdgeBounds& bounds,
-        const Predicate& predicate,
-        std::size_t minimum_edge = 0) const {
+    bool any_overlap(const EdgeBounds& bounds, const Predicate& predicate,
+                     std::size_t minimum_edge = 0) const {
         return query(0, bounds, predicate, minimum_edge);
     }
 
@@ -147,11 +143,10 @@ private:
                 edges_.begin() + static_cast<std::ptrdiff_t>(last),
                 [split_x](const Edge& a, const Edge& b) {
                     const auto center = [split_x](const EdgeBounds& box) {
-                        return split_x
-                                   ? static_cast<std::int64_t>(box.min_x) +
-                                         box.max_x
-                                   : static_cast<std::int64_t>(box.min_y) +
-                                         box.max_y;
+                        return split_x ? static_cast<std::int64_t>(box.min_x) +
+                                             box.max_x
+                                       : static_cast<std::int64_t>(box.min_y) +
+                                             box.max_y;
                     };
                     const std::int64_t ac = center(a.bounds);
                     const std::int64_t bc = center(b.bounds);
@@ -166,14 +161,13 @@ private:
     }
 
     template <typename Predicate>
-    bool query_pair(
-        std::size_t first_index,
-        std::size_t second_index,
-        const Predicate& predicate) const {
+    bool query_pair(std::size_t first_index, std::size_t second_index,
+                    const Predicate& predicate) const {
         const Node& first = nodes_[first_index];
         const Node& second = nodes_[second_index];
-        // A subtree's pairs partition into left/left, left/right and right/right.
-        // Distinct subtrees below are disjoint edge ranges, so no pair repeats.
+        // A subtree's pairs partition into left/left, left/right and
+        // right/right. Distinct subtrees below are disjoint edge ranges, so no
+        // pair repeats.
         if (first_index == second_index && first.right != 0) {
             return query_pair(first_index + 1, first_index + 1, predicate) ||
                    query_pair(first_index + 1, first.right, predicate) ||
@@ -207,11 +201,8 @@ private:
     }
 
     template <typename Predicate>
-    bool query(
-        std::size_t index,
-        const EdgeBounds& bounds,
-        const Predicate& predicate,
-        std::size_t minimum_edge) const {
+    bool query(std::size_t index, const EdgeBounds& bounds,
+               const Predicate& predicate, std::size_t minimum_edge) const {
         const Node& node = nodes_[index];
         if (node.maximum_edge < minimum_edge || !node.bounds.overlaps(bounds)) {
             return false;
@@ -243,41 +234,33 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> overlapping_pairs(
     if (bounds.size() < kIndexedRingSize) {
         for (std::size_t i = 0; i < bounds.size(); ++i) {
             for (std::size_t j = i + 1; j < bounds.size(); ++j) {
-                if (bounds[i].overlaps(bounds[j])) add(i, j);
+                if (bounds[i].overlaps(bounds[j]))
+                    add(i, j);
             }
         }
         return pairs;
     }
-    const BoxIndex index(
-        bounds.size(), [&](std::size_t i) { return bounds[i]; });
+    const BoxIndex index(bounds.size(),
+                         [&](std::size_t i) { return bounds[i]; });
     index.any_pair(add);
     std::sort(pairs.begin(), pairs.end());
     return pairs;
 }
 
-bool point_on_segment(
-    const Sites& sites,
-    SiteIndex point,
-    SiteIndex a,
-    SiteIndex b) {
+bool point_on_segment(const Sites& sites, SiteIndex point, SiteIndex a,
+                      SiteIndex b) {
     if (orient(sites, a, b, point) != 0) {
         return false;
     }
     const auto& p = sites[point];
     const auto& u = sites[a];
     const auto& v = sites[b];
-    return p.x >= std::min(u.x, v.x) &&
-           p.x <= std::max(u.x, v.x) &&
-           p.y >= std::min(u.y, v.y) &&
-           p.y <= std::max(u.y, v.y);
+    return p.x >= std::min(u.x, v.x) && p.x <= std::max(u.x, v.x) &&
+           p.y >= std::min(u.y, v.y) && p.y <= std::max(u.y, v.y);
 }
 
-bool segments_intersect_or_touch(
-    const Sites& sites,
-    SiteIndex a,
-    SiteIndex b,
-    SiteIndex c,
-    SiteIndex d) {
+bool segments_intersect_or_touch(const Sites& sites, SiteIndex a, SiteIndex b,
+                                 SiteIndex c, SiteIndex d) {
     if (!edge_bounds(sites, a, b).overlaps(edge_bounds(sites, c, d))) {
         return false;
     }
@@ -286,14 +269,10 @@ bool segments_intersect_or_touch(
     const std::int64_t cd_a = orient(sites, c, d, a);
     const std::int64_t cd_b = orient(sites, c, d, b);
     return (opposite_signs(ab_c, ab_d) && opposite_signs(cd_a, cd_b)) ||
-           (ab_c == 0 &&
-            point_on_segment(sites, c, a, b)) ||
-           (ab_d == 0 &&
-            point_on_segment(sites, d, a, b)) ||
-           (cd_a == 0 &&
-            point_on_segment(sites, a, c, d)) ||
-           (cd_b == 0 &&
-            point_on_segment(sites, b, c, d));
+           (ab_c == 0 && point_on_segment(sites, c, a, b)) ||
+           (ab_d == 0 && point_on_segment(sites, d, a, b)) ||
+           (cd_a == 0 && point_on_segment(sites, a, c, d)) ||
+           (cd_b == 0 && point_on_segment(sites, b, c, d));
 }
 
 // Shamos-Hoey sweep over `count` segments, `edge(i)` giving the endpoints of
@@ -302,11 +281,8 @@ bool segments_intersect_or_touch(
 // endpoints. A true result may be spurious: a point on another segment, or
 // collinear segments from one point, end the sweep for an exact search.
 template <typename Edge, typename Conflict>
-bool sweep_may_conflict(
-    const Sites& sites,
-    std::size_t count,
-    const Edge& edge,
-    const Conflict& conflict) {
+bool sweep_may_conflict(const Sites& sites, std::size_t count, const Edge& edge,
+                        const Conflict& conflict) {
     struct Segment {
         SiteIndex left;
         SiteIndex right;
@@ -352,9 +328,11 @@ bool sweep_may_conflict(
         const Segment& t = segments[swap ? i : j];
         std::int64_t side = orient(sites, t.left, t.right, s.left);
         if (side == 0) {
-            if (s.left != t.left && s.left != t.right) throw Degenerate{};
+            if (s.left != t.left && s.left != t.right)
+                throw Degenerate{};
             side = orient(sites, t.left, t.right, s.right);
-            if (side == 0) throw Degenerate{};
+            if (side == 0)
+                throw Degenerate{};
         }
         return (side < 0) != swap;
     };
@@ -362,26 +340,28 @@ bool sweep_may_conflict(
     std::vector<typename decltype(active)::iterator> position(count);
     const auto check = [&](auto lower, auto upper) {
         return lower != active.end() && upper != active.end() &&
-               conflict(std::min(segments[*lower].index, segments[*upper].index),
-                        std::max(segments[*lower].index, segments[*upper].index));
+               conflict(
+                   std::min(segments[*lower].index, segments[*upper].index),
+                   std::max(segments[*lower].index, segments[*upper].index));
     };
     try {
         for (const Event& event : events) {
             if (!event.remove) {
                 const auto at = active.insert(event.segment).first;
                 position[event.segment] = at;
-                const auto lower = at == active.begin() ? active.end()
-                                                        : std::prev(at);
+                const auto lower =
+                    at == active.begin() ? active.end() : std::prev(at);
                 if (check(lower, at) || check(at, std::next(at))) {
                     return true;
                 }
             } else {
                 const auto at = position[event.segment];
                 const auto upper = std::next(at);
-                const auto lower = at == active.begin() ? active.end()
-                                                        : std::prev(at);
+                const auto lower =
+                    at == active.begin() ? active.end() : std::prev(at);
                 active.erase(at);
-                if (check(lower, upper)) return true;
+                if (check(lower, upper))
+                    return true;
             }
         }
     } catch (const Degenerate&) {
@@ -392,28 +372,23 @@ bool sweep_may_conflict(
 
 // Returns the starts of the first two conflicting edges.
 std::optional<std::pair<std::size_t, std::size_t>> find_ring_defect(
-    const Sites& sites,
-    const Ring& ring) {
+    const Sites& sites, const Ring& ring) {
     const std::size_t size = ring.size();
     const auto intersects = [&](std::size_t i, std::size_t j) {
         const SiteIndex a = ring[i];
         const SiteIndex b = ring[(i + 1) % size];
         const SiteIndex c = ring[j];
         const SiteIndex d = ring[(j + 1) % size];
-        const bool adjacent =
-            j == i + 1 || (i == 0 && j + 1 == size);
+        const bool adjacent = j == i + 1 || (i == 0 && j + 1 == size);
         if (!adjacent) {
-            return segments_intersect_or_touch(
-                sites, a, b, c, d);
+            return segments_intersect_or_touch(sites, a, b, c, d);
         }
 
         const SiteIndex shared = a == c || a == d ? a : b;
         const SiteIndex first_other = a == shared ? b : a;
         const SiteIndex second_other = c == shared ? d : c;
-        return point_on_segment(
-                   sites, first_other, shared, second_other) ||
-               point_on_segment(
-                   sites, second_other, shared, first_other);
+        return point_on_segment(sites, first_other, shared, second_other) ||
+               point_on_segment(sites, second_other, shared, first_other);
     };
 
     if (size >= kIndexedRingSize) {
@@ -423,18 +398,19 @@ std::optional<std::pair<std::size_t, std::size_t>> find_ring_defect(
         const BoxIndex index(sites, ring);
         std::size_t budget = 16 * size;
         bool exhausted = false;
-        const bool candidate = index.any_pair([&](std::size_t i, std::size_t j) {
-            exhausted = budget-- == 0;
-            return exhausted || intersects(i, j);
-        });
-        if (!candidate ||
-            (exhausted &&
-             !sweep_may_conflict(
-                 sites, size,
-                 [&](std::size_t i) {
-                     return std::make_pair(ring[i], ring[(i + 1) % size]);
-                 },
-                 intersects))) {
+        const bool candidate =
+            index.any_pair([&](std::size_t i, std::size_t j) {
+                exhausted = budget-- == 0;
+                return exhausted || intersects(i, j);
+            });
+        if (!candidate || (exhausted && !sweep_may_conflict(
+                                            sites, size,
+                                            [&](std::size_t i) {
+                                                return std::make_pair(
+                                                    ring[i],
+                                                    ring[(i + 1) % size]);
+                                            },
+                                            intersects))) {
             return std::nullopt;
         }
         // Pair traversal changes discovery order, and spatial leaf order is
@@ -445,9 +421,11 @@ std::optional<std::pair<std::size_t, std::size_t>> find_ring_defect(
             index.any_overlap(
                 edge_bounds(sites, ring[i], ring[(i + 1) % size]),
                 [&](std::size_t j) {
-                    if (j < found && intersects(i, j)) found = j;
+                    if (j < found && intersects(i, j))
+                        found = j;
                     return false;
-                }, i + 1);
+                },
+                i + 1);
             if (found < size) {
                 return std::make_pair(i, found);
             }
@@ -465,22 +443,17 @@ std::optional<std::pair<std::size_t, std::size_t>> find_ring_defect(
 }
 
 // The ring is simple, so its extreme vertex has a strict turn.
-void normalize_ring_winding(
-    const Sites& sites,
-    Ring& ring,
-    bool want_counterclockwise) {
+void normalize_ring_winding(const Sites& sites, Ring& ring,
+                            bool want_counterclockwise) {
     const auto extreme = std::min_element(
         ring.begin(), ring.end(), [&](SiteIndex lhs, SiteIndex rhs) {
             return xy_less(sites[lhs], sites[rhs]);
         });
-    const std::size_t index = static_cast<std::size_t>(
-        std::distance(ring.begin(), extreme));
+    const std::size_t index =
+        static_cast<std::size_t>(std::distance(ring.begin(), extreme));
     const std::size_t size = ring.size();
-    const std::int64_t winding = orient(
-        sites,
-        ring[(index + size - 1) % size],
-        ring[index],
-        ring[(index + 1) % size]);
+    const std::int64_t winding = orient(sites, ring[(index + size - 1) % size],
+                                        ring[index], ring[(index + 1) % size]);
     if ((winding > 0) != want_counterclockwise) {
         std::reverse(ring.begin(), ring.end());
     }
@@ -490,14 +463,15 @@ void normalize_ring_winding(
 // inventing a tolerance. The boundary runs previous -> current -> next; at a
 // point inside an edge the three are collinear. Coincident boundary rays are
 // rejected separately.
-bool direction_inside_ring(
-    const Sites& sites, SiteIndex previous, SiteIndex current,
-    SiteIndex next, SiteIndex point, bool clockwise) {
-    if (clockwise) std::swap(previous, next);
+bool direction_inside_ring(const Sites& sites, SiteIndex previous,
+                           SiteIndex current, SiteIndex next, SiteIndex point,
+                           bool clockwise) {
+    if (clockwise)
+        std::swap(previous, next);
     const bool incoming = orient(sites, previous, current, point) > 0;
     const bool outgoing = orient(sites, current, next, point) > 0;
-    return orient(sites, previous, current, next) >= 0
-               ? incoming && outgoing : incoming || outgoing;
+    return orient(sites, previous, current, next) >= 0 ? incoming && outgoing
+                                                       : incoming || outgoing;
 }
 
 // The sites of two conflicting edges.
@@ -509,14 +483,9 @@ struct EdgePair {
 // keep the interiors apart are allowed and appended to `contacts`. Windings
 // are normalized: the outer ring counterclockwise, holes clockwise. `index`
 // covers the larger ring once either reaches kIndexedRingSize edges.
-bool rings_conflict(
-    const Sites& sites,
-    const Ring& first,
-    const Ring& second,
-    bool first_is_outer,
-    const BoxIndex* index,
-    EdgePair& found,
-    std::vector<SiteIndex>& contacts) {
+bool rings_conflict(const Sites& sites, const Ring& first, const Ring& second,
+                    bool first_is_outer, const BoxIndex* index, EdgePair& found,
+                    std::vector<SiteIndex>& contacts) {
     const auto edges_conflict = [&](std::size_t i, std::size_t j) {
         const SiteIndex a = first[i], b = first[(i + 1) % first.size()];
         const SiteIndex c = second[j], d = second[(j + 1) % second.size()];
@@ -532,7 +501,8 @@ bool rings_conflict(
         if (a == c || a == d || b == c || b == d) {
             shared = a == c || a == d ? a : b;
             in_first = around(first, a == shared ? i : (i + 1) % first.size());
-            in_second = around(second, c == shared ? j : (j + 1) % second.size());
+            in_second =
+                around(second, c == shared ? j : (j + 1) % second.size());
         } else {
             if (!segments_intersect_or_touch(sites, a, b, c, d)) {
                 return false;
@@ -592,9 +562,10 @@ bool rings_conflict(
         return false;
     };
     const auto conflicts = [&](std::size_t i, std::size_t j) {
-        if (!edges_conflict(i, j)) return false;
-        found = {first[i], first[(i + 1) % first.size()],
-                 second[j], second[(j + 1) % second.size()]};
+        if (!edges_conflict(i, j))
+            return false;
+        found = {first[i], first[(i + 1) % first.size()], second[j],
+                 second[(j + 1) % second.size()]};
         return true;
     };
     if (index) {
@@ -602,10 +573,11 @@ bool rings_conflict(
         for (std::size_t i = 0; i < queried.size(); ++i) {
             const SiteIndex a = queried[i];
             const SiteIndex b = queried[(i + 1) % queried.size()];
-            if (index->any_overlap(edge_bounds(sites, a, b), [&](std::size_t j) {
-                    return first.size() >= second.size()
-                               ? conflicts(j, i) : conflicts(i, j);
-                })) {
+            if (index->any_overlap(
+                    edge_bounds(sites, a, b), [&](std::size_t j) {
+                        return first.size() >= second.size() ? conflicts(j, i)
+                                                             : conflicts(i, j);
+                    })) {
                 return true;
             }
         }
@@ -628,9 +600,11 @@ bool rings_conflict(
 std::size_t find_contact_cycle(
     std::vector<std::pair<SiteIndex, std::size_t>>& contacts,
     std::size_t ring_count) {
-    if (contacts.empty()) return 0;
+    if (contacts.empty())
+        return 0;
     std::sort(contacts.begin(), contacts.end());
-    contacts.erase(std::unique(contacts.begin(), contacts.end()), contacts.end());
+    contacts.erase(std::unique(contacts.begin(), contacts.end()),
+                   contacts.end());
     std::vector<std::size_t> parent(ring_count);
     std::iota(parent.begin(), parent.end(), 0);
     const auto root = [&](std::size_t node) {
@@ -642,7 +616,8 @@ std::size_t find_contact_cycle(
     };
     for (std::size_t first = 0; first < contacts.size();) {
         std::size_t next = first + 1;
-        while (next < contacts.size() && contacts[next].first == contacts[first].first) {
+        while (next < contacts.size() &&
+               contacts[next].first == contacts[first].first) {
             const auto a = root(contacts[first].second);
             const auto b = root(contacts[next].second);
             if (a == b) {
@@ -662,11 +637,8 @@ std::size_t find_contact_cycle(
 // test works in doubled coordinates. `edges_near(bounds, visit)` must call
 // `visit(u, v)` at least for each edge u -> v whose box overlaps `bounds`.
 template <typename EdgesNear>
-bool midpoint_inside(
-    const Sites& sites,
-    SiteIndex s,
-    SiteIndex t,
-    const EdgesNear& edges_near) {
+bool midpoint_inside(const Sites& sites, SiteIndex s, SiteIndex t,
+                     const EdgesNear& edges_near) {
     const std::int64_t x = std::int64_t{sites[s].x} + sites[t].x;
     const std::int64_t y = std::int64_t{sites[s].y} + sites[t].y;
     const auto half = [](std::int64_t value) {
@@ -684,28 +656,26 @@ bool midpoint_inside(
             // The sign of the sum, without risking its overflow.
             const std::int64_t of_s = orient(sites, u, v, s);
             const std::int64_t of_t = orient(sites, u, v, t);
-            if (up ? of_s > -of_t : of_s < -of_t) inside = !inside;
+            if (up ? of_s > -of_t : of_s < -of_t)
+                inside = !inside;
         }
         return false;
     });
     return inside;
 }
 
-bool point_in_ring(
-    const Sites& sites,
-    SiteIndex point,
-    const Ring& ring,
-    const BoxIndex* index = nullptr) {
+bool point_in_ring(const Sites& sites, SiteIndex point, const Ring& ring,
+                   const BoxIndex* index = nullptr) {
     return midpoint_inside(
-        sites, point, point,
-        [&](const EdgeBounds& ray, const auto& visit) {
+        sites, point, point, [&](const EdgeBounds& ray, const auto& visit) {
             const auto edge = [&](std::size_t i) {
                 return visit(ring[i], ring[(i + 1) % ring.size()]);
             };
             if (index) {
                 index->any_overlap(ray, edge);
             } else {
-                for (std::size_t i = 0; i < ring.size(); ++i) edge(i);
+                for (std::size_t i = 0; i < ring.size(); ++i)
+                    edge(i);
             }
         });
 }
@@ -724,7 +694,8 @@ struct Boundary {
 
     Boundary(const Sites& sites, const Rings& rings) {
         std::size_t count = 0;
-        for (const Ring& ring : rings) count += ring.size();
+        for (const Ring& ring : rings)
+            count += ring.size();
         edges.reserve(count);
         for (std::uint32_t r = 0; r < rings.size(); ++r) {
             const Ring& ring = rings[r];
@@ -742,11 +713,10 @@ struct Boundary {
 
     // Visits edges whose boxes overlap `bounds` until `visit` returns true.
     template <typename Visit>
-    bool any_overlap(
-        const Sites& sites,
-        const EdgeBounds& bounds,
-        const Visit& visit) const {
-        if (index) return index->any_overlap(bounds, visit);
+    bool any_overlap(const Sites& sites, const EdgeBounds& bounds,
+                     const Visit& visit) const {
+        if (index)
+            return index->any_overlap(bounds, visit);
         for (std::size_t i = 0; i < edges.size(); ++i) {
             if (edge_bounds(sites, edges[i].a, edges[i].b).overlaps(bounds) &&
                 visit(i)) {
@@ -756,17 +726,13 @@ struct Boundary {
         return false;
     }
 
-    bool contains_midpoint(
-        const Sites& sites,
-        SiteIndex s,
-        SiteIndex t) const {
-        return midpoint_inside(
-            sites, s, t,
-            [&](const EdgeBounds& ray, const auto& visit) {
-                any_overlap(sites, ray, [&](std::size_t i) {
-                    return visit(edges[i].a, edges[i].b);
-                });
-            });
+    bool contains_midpoint(const Sites& sites, SiteIndex s, SiteIndex t) const {
+        return midpoint_inside(sites, s, t,
+                               [&](const EdgeBounds& ray, const auto& visit) {
+                                   any_overlap(sites, ray, [&](std::size_t i) {
+                                       return visit(edges[i].a, edges[i].b);
+                                   });
+                               });
     }
 };
 
@@ -784,10 +750,9 @@ struct BoundaryConflict {
 // interiors on the same side, or when part of one boundary is strictly inside
 // the other polygon. Contacts between noncrossing edges are always at sites,
 // so splitting edges there leaves pieces that each lie on one side.
-std::optional<BoundaryConflict> find_interior_overlap(
-    const Sites& sites,
-    const Boundary& first,
-    const Boundary& second) {
+std::optional<BoundaryConflict> find_interior_overlap(const Sites& sites,
+                                                      const Boundary& first,
+                                                      const Boundary& second) {
     struct Contact {
         std::size_t edge;
         std::int64_t distance;  // From the edge's origin.
@@ -804,11 +769,10 @@ std::optional<BoundaryConflict> find_interior_overlap(
                  std::size_t other) {
             const auto& from = points[boundary.edges[edge].a];
             const auto& at = points[site];
-            contacts.push_back(
-                {edge,
-                 std::abs(std::int64_t{at.x} - from.x) +
-                     std::abs(std::int64_t{at.y} - from.y),
-                 site, other});
+            contacts.push_back({edge,
+                                std::abs(std::int64_t{at.x} - from.x) +
+                                    std::abs(std::int64_t{at.y} - from.y),
+                                site, other});
         }
     };
     Side sides[2] = {{first, {}, {}}, {second, {}, {}}};
@@ -828,15 +792,20 @@ std::optional<BoundaryConflict> find_interior_overlap(
         SiteIndex met[4];
         std::size_t count = 0;
         const auto meet = [&](SiteIndex site, SiteIndex u, SiteIndex v) {
-            if (edge_bounds(sites, u, v).contains(sites[site].x, sites[site].y) &&
+            if (edge_bounds(sites, u, v)
+                    .contains(sites[site].x, sites[site].y) &&
                 std::find(met, met + count, site) == met + count) {
                 met[count++] = site;
             }
         };
-        if (ab_c == 0) meet(c, a, b);
-        if (ab_d == 0) meet(d, a, b);
-        if (cd_a == 0) meet(a, c, d);
-        if (cd_b == 0) meet(b, c, d);
+        if (ab_c == 0)
+            meet(c, a, b);
+        if (ab_d == 0)
+            meet(d, a, b);
+        if (cd_a == 0)
+            meet(a, c, d);
+        if (cd_b == 0)
+            meet(b, c, d);
         for (std::size_t k = 0; k < count; ++k) {
             sides[0].add(sites, i, met[k], j);
             sides[1].add(sites, j, met[k], i);
@@ -890,25 +859,27 @@ std::optional<BoundaryConflict> find_interior_overlap(
             touching[edges[e].ring] = true;
             SiteIndex from = edges[e].a;
             const auto inside = [&](SiteIndex to) {
-                if (from == to) return false;
+                if (from == to)
+                    return false;
                 const auto [low, high] = std::minmax(from, to);
-                const bool is_shared = std::binary_search(
-                    side.shared.begin(), side.shared.end(),
-                    std::make_tuple(e, low, high));
+                const bool is_shared =
+                    std::binary_search(side.shared.begin(), side.shared.end(),
+                                       std::make_tuple(e, low, high));
                 const bool result =
-                    !is_shared &&
-                    other.contains_midpoint(sites, from, to);
+                    !is_shared && other.contains_midpoint(sites, from, to);
                 from = to;
                 return result;
             };
             std::size_t theirs = 0;
-            for (; k < side.contacts.size() && side.contacts[k].edge == e; ++k) {
+            for (; k < side.contacts.size() && side.contacts[k].edge == e;
+                 ++k) {
                 theirs = side.contacts[k].other;
                 if (inside(side.contacts[k].site)) {
                     return found(e, theirs, true);
                 }
             }
-            if (inside(edges[e].b)) return found(e, theirs, true);
+            if (inside(edges[e].b))
+                return found(e, theirs, true);
         }
         // A ring without contacts is wholly inside or wholly outside. With no
         // contacts at all, the outer rings settle it.
@@ -917,8 +888,7 @@ std::optional<BoundaryConflict> find_interior_overlap(
         for (std::size_t ring = 0; ring < ring_count; ++ring) {
             const std::size_t e = starts[ring];
             if (!touching[ring] &&
-                other.contains_midpoint(
-                    sites, edges[e].a, edges[e].a)) {
+                other.contains_midpoint(sites, edges[e].a, edges[e].a)) {
                 return found(e, 0, false);
             }
         }
@@ -927,20 +897,25 @@ std::optional<BoundaryConflict> find_interior_overlap(
 }
 
 // Where two edges meet, or the first edge's origin if they do not.
-Point conflict_location(
-    const Sites& sites,
-    SiteIndex a, SiteIndex b, SiteIndex c, SiteIndex d) {
+Point conflict_location(const Sites& sites, SiteIndex a, SiteIndex b,
+                        SiteIndex c, SiteIndex d) {
     const auto at = [&](SiteIndex site) {
         return Point{sites[site].x, sites[site].y};
     };
-    if (point_on_segment(sites, c, a, b)) return at(c);
-    if (point_on_segment(sites, d, a, b)) return at(d);
-    if (point_on_segment(sites, a, c, d)) return at(a);
-    if (point_on_segment(sites, b, c, d)) return at(b);
-    // A proper crossing has opposite signs, so the division is well conditioned.
+    if (point_on_segment(sites, c, a, b))
+        return at(c);
+    if (point_on_segment(sites, d, a, b))
+        return at(d);
+    if (point_on_segment(sites, a, c, d))
+        return at(a);
+    if (point_on_segment(sites, b, c, d))
+        return at(b);
+    // A proper crossing has opposite signs, so the division is well
+    // conditioned.
     const auto from = static_cast<double>(orient(sites, a, b, c));
     const auto to = static_cast<double>(orient(sites, a, b, d));
-    if ((from < 0) == (to < 0)) return at(a);
+    if ((from < 0) == (to < 0))
+        return at(a);
     const double t = from / (from - to);
     const auto along = [t](std::int32_t u, std::int32_t v) {
         return static_cast<std::int32_t>(
@@ -948,7 +923,6 @@ Point conflict_location(
     };
     return {along(sites[c].x, sites[d].x), along(sites[c].y, sites[d].y)};
 }
-
 
 // Validates the configured polygons against deduplicated sites.
 struct Validator {
@@ -966,23 +940,19 @@ struct Validator {
 
     std::vector<Rings> prepare_polygon_domains(
         std::vector<PolygonError>& errors) const;
-    PolygonError polygon_error(
-        PolygonErrorKind kind,
-        const BoundaryEdge& at,
-        const BoundaryEdge& other) const;
-    std::optional<PolygonError> prepare_polygon_rings(
-        std::uint32_t polygon, Rings& rings) const;
+    PolygonError polygon_error(PolygonErrorKind kind, const BoundaryEdge& at,
+                               const BoundaryEdge& other) const;
+    std::optional<PolygonError> prepare_polygon_rings(std::uint32_t polygon,
+                                                      Rings& rings) const;
 };
 
 // Validation works on normalized rings. Map its sites back to the positions
 // the caller listed; this runs only on the failure path.
-PolygonError Validator::polygon_error(
-    PolygonErrorKind kind,
-    const BoundaryEdge& at,
-    const BoundaryEdge& other) const {
+PolygonError Validator::polygon_error(PolygonErrorKind kind,
+                                      const BoundaryEdge& at,
+                                      const BoundaryEdge& other) const {
     const auto listed = [&](const BoundaryEdge& edge) {
-        const auto& ring =
-            listed_ring(polygons[edge.polygon], edge.ring);
+        const auto& ring = listed_ring(polygons[edge.polygon], edge.ring);
         const std::size_t size = ring.size();
         const auto site = [&](std::size_t i) {
             return original_to_site[ring[i % size]];
@@ -993,23 +963,21 @@ PolygonError Validator::polygon_error(
             const SiteIndex to = edge.a == edge.b ? from : site(i + 1);
             if ((from == edge.a && to == edge.b) ||
                 (from == edge.b && to == edge.a)) {
-                return PolygonVertex{
-                    edge.polygon, edge.ring, static_cast<std::uint32_t>(i)};
+                return PolygonVertex{edge.polygon, edge.ring,
+                                     static_cast<std::uint32_t>(i)};
             }
         }
         // A contact point can be inside an edge of this ring.
         for (std::size_t i = 0; edge.a == edge.b && i < size; ++i) {
-            if (point_on_segment(sites, edge.a, site(i),
-                                 site(i + 1))) {
-                return PolygonVertex{
-                    edge.polygon, edge.ring, static_cast<std::uint32_t>(i)};
+            if (point_on_segment(sites, edge.a, site(i), site(i + 1))) {
+                return PolygonVertex{edge.polygon, edge.ring,
+                                     static_cast<std::uint32_t>(i)};
             }
         }
         throw std::logic_error("polygon error is not at a listed edge");
     };
     return {kind, listed(at), listed(other),
-            conflict_location(sites,
-                              at.a, at.b, other.a, other.b)};
+            conflict_location(sites, at.a, at.b, other.a, other.b)};
 }
 
 // Fills `rings` with the outer ring counterclockwise, then holes clockwise.
@@ -1026,11 +994,12 @@ std::optional<PolygonError> Validator::prepare_polygon_rings(
         for (std::uint32_t i = 0; i < input.size(); ++i) {
             if (input[i] >= original_to_site.size()) {
                 const PolygonVertex at{polygon, r, i};
-                return PolygonError{
-                    PolygonErrorKind::IndexOutOfRange, at, at, std::nullopt};
+                return PolygonError{PolygonErrorKind::IndexOutOfRange, at, at,
+                                    std::nullopt};
             }
             const SiteIndex site = original_to_site[input[i]];
-            if (ring.empty() || ring.back() != site) ring.push_back(site);
+            if (ring.empty() || ring.back() != site)
+                ring.push_back(site);
         }
         while (ring.size() > 1 && ring.front() == ring.back()) {
             ring.pop_back();
@@ -1038,8 +1007,8 @@ std::optional<PolygonError> Validator::prepare_polygon_rings(
         if (ring.size() < 3) {
             if (ring.empty()) {
                 const PolygonVertex at{polygon, r, 0};
-                return PolygonError{
-                    PolygonErrorKind::TooFewVertices, at, at, std::nullopt};
+                return PolygonError{PolygonErrorKind::TooFewVertices, at, at,
+                                    std::nullopt};
             }
             const BoundaryEdge at{polygon, r, ring[0], ring[0]};
             return polygon_error(PolygonErrorKind::TooFewVertices, at, at);
@@ -1053,13 +1022,14 @@ std::optional<PolygonError> Validator::prepare_polygon_rings(
                 polygon_error(PolygonErrorKind::RepeatedVertex, at, at);
             // Name the first listing that begins a second visit.
             std::uint32_t vertex = error.other.vertex;
-            while (original_to_site[input[vertex]] == *repeat) ++vertex;
-            while (original_to_site[input[vertex]] != *repeat) ++vertex;
+            while (original_to_site[input[vertex]] == *repeat)
+                ++vertex;
+            while (original_to_site[input[vertex]] != *repeat)
+                ++vertex;
             error.at.vertex = vertex;
             return error;
         }
     }
-
 
     for (std::uint32_t i = 0; i < rings.size(); ++i) {
         const Ring& ring = rings[i];
@@ -1070,21 +1040,20 @@ std::optional<PolygonError> Validator::prepare_polygon_rings(
                 std::swap(first, second);
             }
             const auto edge = [&](std::size_t start) {
-                return BoundaryEdge{
-                    polygon, i, ring[start], ring[(start + 1) % ring.size()]};
+                return BoundaryEdge{polygon, i, ring[start],
+                                    ring[(start + 1) % ring.size()]};
             };
-            return polygon_error(
-                wraps || second == first + 1
-                    ? PolygonErrorKind::OverlappingEdges
-                    : PolygonErrorKind::SelfIntersection,
-                edge(first), edge(second));
+            return polygon_error(wraps || second == first + 1
+                                     ? PolygonErrorKind::OverlappingEdges
+                                     : PolygonErrorKind::SelfIntersection,
+                                 edge(first), edge(second));
         }
-        normalize_ring_winding(
-            sites, rings[i], i == 0);
+        normalize_ring_winding(sites, rings[i], i == 0);
     }
 
-    // Winding is now fixed: cached edge indices remain valid until validation ends.
-    // A single ring has no cross-ring checks and needs no additional storage.
+    // Winding is now fixed: cached edge indices remain valid until validation
+    // ends. A single ring has no cross-ring checks and needs no additional
+    // storage.
     std::vector<EdgeBounds> bounds;
     std::vector<std::optional<BoxIndex>> indexes;
     if (rings.size() > 1) {
@@ -1099,8 +1068,8 @@ std::optional<PolygonError> Validator::prepare_polygon_rings(
     std::vector<std::pair<std::size_t, std::size_t>> touching_pairs;
     const auto pairs = overlapping_pairs(bounds);
     for (const auto& [first, second] : pairs) {
-        const std::size_t indexed = rings[first].size() >= rings[second].size()
-                                        ? first : second;
+        const std::size_t indexed =
+            rings[first].size() >= rings[second].size() ? first : second;
         const BoxIndex* index = nullptr;
         if (rings[indexed].size() >= kIndexedRingSize) {
             if (!indexes[indexed]) {
@@ -1110,12 +1079,11 @@ std::optional<PolygonError> Validator::prepare_polygon_rings(
         }
         shared_vertices.clear();
         EdgePair found;
-        if (rings_conflict(sites, rings[first], rings[second],
-                           first == 0, index, found, shared_vertices)) {
-            return polygon_error(
-                PolygonErrorKind::RingsIntersect,
-                {polygon, second, found.c, found.d},
-                {polygon, first, found.a, found.b});
+        if (rings_conflict(sites, rings[first], rings[second], first == 0,
+                           index, found, shared_vertices)) {
+            return polygon_error(PolygonErrorKind::RingsIntersect,
+                                 {polygon, second, found.c, found.d},
+                                 {polygon, first, found.a, found.b});
         }
         if (!shared_vertices.empty()) {
             touching_pairs.emplace_back(first, second);
@@ -1129,15 +1097,16 @@ std::optional<PolygonError> Validator::prepare_polygon_rings(
     if (cycle < contacts.size()) {
         const auto contact = [&](std::size_t i) {
             const auto [site, ring] = contacts[i];
-            return BoundaryEdge{
-                polygon, static_cast<std::uint32_t>(ring), site, site};
+            return BoundaryEdge{polygon, static_cast<std::uint32_t>(ring), site,
+                                site};
         };
         // The preceding contact is another ring at the same site.
         return polygon_error(PolygonErrorKind::DisconnectedInterior,
                              contact(cycle), contact(cycle - 1));
     }
     const auto first_vertex = [&](std::uint32_t ring) {
-        const SiteIndex site = original_to_site[listed_ring(domain, ring).front()];
+        const SiteIndex site =
+            original_to_site[listed_ring(domain, ring).front()];
         return BoundaryEdge{polygon, ring, site, site};
     };
     // The contact tests already settle containment for touching pairs; a
@@ -1148,24 +1117,23 @@ std::optional<PolygonError> Validator::prepare_polygon_rings(
     };
 
     for (std::uint32_t hole = 1; hole < rings.size(); ++hole) {
-        if (touches(0, hole)) continue;
-        if (!point_in_ring(
-                sites,
-                rings[hole].front(),
-                rings.front(),
-                indexes[0] ? &*indexes[0] : nullptr)) {
+        if (touches(0, hole))
+            continue;
+        if (!point_in_ring(sites, rings[hole].front(), rings.front(),
+                           indexes[0] ? &*indexes[0] : nullptr)) {
             return polygon_error(PolygonErrorKind::HoleOutsideOuterRing,
                                  first_vertex(hole), first_vertex(0));
         }
     }
     for (const auto& [first, second] : pairs) {
-        if (first == 0 || touches(first, second)) continue;
+        if (first == 0 || touches(first, second))
+            continue;
         const auto& a = sites[rings[first].front()];
         const auto& b = sites[rings[second].front()];
-        if ((bounds[second].contains(a.x, a.y) && point_in_ring(
-                sites, rings[first].front(), rings[second])) ||
-            (bounds[first].contains(b.x, b.y) && point_in_ring(
-                sites, rings[second].front(), rings[first]))) {
+        if ((bounds[second].contains(a.x, a.y) &&
+             point_in_ring(sites, rings[first].front(), rings[second])) ||
+            (bounds[first].contains(b.x, b.y) &&
+             point_in_ring(sites, rings[second].front(), rings[first]))) {
             return polygon_error(PolygonErrorKind::NestedHoles,
                                  first_vertex(second), first_vertex(first));
         }
@@ -1192,7 +1160,8 @@ std::vector<Rings> Validator::prepare_polygon_domains(
         examined[error.at.polygon] = true;
     }
     for (std::uint32_t polygon = 0; polygon < count; ++polygon) {
-        if (examined[polygon]) continue;
+        if (examined[polygon])
+            continue;
         Candidate candidate{polygon, {}, {}, false, {}};
         if (auto error = prepare_polygon_rings(polygon, candidate.rings)) {
             errors.push_back(*error);
@@ -1204,9 +1173,8 @@ std::vector<Rings> Validator::prepare_polygon_domains(
 
     std::optional<BoxIndex> index;
     if (candidates.size() > 1) {
-        index.emplace(candidates.size(), [&](std::size_t i) {
-            return candidates[i].bounds;
-        });
+        index.emplace(candidates.size(),
+                      [&](std::size_t i) { return candidates[i].bounds; });
     }
     const auto boundary = [&](Candidate& candidate) -> const Boundary& {
         if (!candidate.boundary) {
@@ -1220,10 +1188,12 @@ std::vector<Rings> Validator::prepare_polygon_domains(
     for (std::size_t i = 0; i < candidates.size(); ++i) {
         Candidate& later = candidates[i];
         later.accepted = true;
-        if (!index) continue;
+        if (!index)
+            continue;
         nearby.clear();
         index->any_overlap(later.bounds, [&](std::size_t j) {
-            if (j < i && candidates[j].accepted) nearby.push_back(j);
+            if (j < i && candidates[j].accepted)
+                nearby.push_back(j);
             return false;
         });
         std::sort(nearby.begin(), nearby.end());
@@ -1231,22 +1201,23 @@ std::vector<Rings> Validator::prepare_polygon_domains(
             Candidate& earlier = candidates[j];
             const auto conflict = find_interior_overlap(
                 sites, boundary(earlier), boundary(later));
-            if (!conflict) continue;
+            if (!conflict)
+                continue;
             const auto side = [&](const Candidate& candidate, std::size_t e) {
                 const Boundary::Edge& edge = candidate.boundary->edges[e];
                 if (conflict->contact) {
-                    return BoundaryEdge{
-                        candidate.polygon, edge.ring, edge.a, edge.b};
+                    return BoundaryEdge{candidate.polygon, edge.ring, edge.a,
+                                        edge.b};
                 }
-                const SiteIndex site = original_to_site[
-                    listed_ring(polygons[candidate.polygon],
-                                edge.ring).front()];
+                const SiteIndex site =
+                    original_to_site[listed_ring(polygons[candidate.polygon],
+                                                 edge.ring)
+                                         .front()];
                 return BoundaryEdge{candidate.polygon, edge.ring, site, site};
             };
-            errors.push_back(polygon_error(
-                PolygonErrorKind::PolygonsOverlap,
-                side(later, conflict->second),
-                side(earlier, conflict->first)));
+            errors.push_back(polygon_error(PolygonErrorKind::PolygonsOverlap,
+                                           side(later, conflict->second),
+                                           side(earlier, conflict->first)));
             later.accepted = false;
             later.boundary.reset();
             break;
@@ -1259,15 +1230,16 @@ std::vector<Rings> Validator::prepare_polygon_domains(
     std::vector<Rings> domains;
     domains.reserve(candidates.size());
     for (Candidate& candidate : candidates) {
-        if (candidate.accepted) domains.push_back(std::move(candidate.rings));
+        if (candidate.accepted)
+            domains.push_back(std::move(candidate.rings));
     }
     return domains;
 }
 
 }  // namespace
 
-const std::vector<std::uint32_t>& listed_ring(
-    const PolygonDomain& polygon, std::uint32_t ring) {
+const std::vector<std::uint32_t>& listed_ring(const PolygonDomain& polygon,
+                                              std::uint32_t ring) {
     return ring == 0 ? polygon.outer_ring : polygon.holes[ring - 1];
 }
 
@@ -1276,8 +1248,8 @@ std::vector<Rings> validate_polygons(
     const std::vector<std::uint32_t>& original_to_site,
     const std::vector<PolygonDomain>& polygons,
     std::vector<PolygonError>& errors) {
-    return Validator{sites, original_to_site, polygons}
-        .prepare_polygon_domains(errors);
+    return Validator{sites, original_to_site, polygons}.prepare_polygon_domains(
+        errors);
 }
 
 // Reports polygons that alone exceed the supported coordinate range, as one
@@ -1306,7 +1278,8 @@ std::vector<PolygonError> find_out_of_range_polygons(
             xs.push_back(site.x);
             ys.push_back(site.y);
         });
-        if (xs.empty()) continue;
+        if (xs.empty())
+            continue;
         const auto span = [](const std::vector<std::int32_t>& values) {
             const auto [low, high] =
                 std::minmax_element(values.begin(), values.end());
@@ -1318,8 +1291,8 @@ std::vector<PolygonError> find_out_of_range_polygons(
         }
         // The median is robust, so the farthest vertex from it is the stray.
         const auto median = [](std::vector<std::int32_t>& values) {
-            const auto middle = values.begin() +
-                static_cast<std::ptrdiff_t>(values.size() / 2);
+            const auto middle =
+                values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2);
             std::nth_element(values.begin(), middle, values.end());
             return std::int64_t{*middle};
         };
@@ -1340,7 +1313,6 @@ std::vector<PolygonError> find_out_of_range_polygons(
     }
     return errors;
 }
-
 
 }  // namespace delaunay32::detail
 
@@ -1376,13 +1348,13 @@ const char* describe(PolygonErrorKind kind) {
 }
 
 std::string to_string(const PolygonVertex& v) {
-    return "polygon " + std::to_string(v.polygon) +
-           ", ring " + std::to_string(v.ring) +
-           ", vertex " + std::to_string(v.vertex);
+    return "polygon " + std::to_string(v.polygon) + ", ring " +
+           std::to_string(v.ring) + ", vertex " + std::to_string(v.vertex);
 }
 
 std::string summarize(const std::vector<PolygonError>& errors) {
-    if (errors.empty()) return "invalid polygons";
+    if (errors.empty())
+        return "invalid polygons";
     std::string text = delaunay32::to_string(errors.front());
     if (errors.size() > 1) {
         text += " (invalid polygons: " + std::to_string(errors.size()) + ")";

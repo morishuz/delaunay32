@@ -64,9 +64,8 @@ public:
             condition_.notify_all();
             return true;
         }
-        condition_.wait(lock, [&] {
-            return aborted_ || generation_ != generation;
-        });
+        condition_.wait(lock,
+                        [&] { return aborted_ || generation_ != generation; });
         return !aborted_;
     }
 
@@ -98,9 +97,8 @@ public:
     WorkerTeam(const WorkerTeam&) = delete;
     WorkerTeam& operator=(const WorkerTeam&) = delete;
 
-    void run(
-        std::size_t active_threads,
-        const std::function<void(std::size_t)>& operation);
+    void run(std::size_t active_threads,
+             const std::function<void(std::size_t)>& operation);
 
 private:
     void stop();

@@ -29,8 +29,7 @@ std::atomic<std::size_t> recorded_bytes{0};
 std::atomic<const void*> probe_storage{nullptr};
 
 bool fail_allocation(std::size_t bytes) noexcept {
-    const std::size_t selected =
-        failure_bytes.load(std::memory_order_relaxed);
+    const std::size_t selected = failure_bytes.load(std::memory_order_relaxed);
     if (selected == 0 || selected != bytes) {
         return false;
     }
@@ -78,14 +77,12 @@ std::vector<delaunay32::Point> make_points(std::size_t count) {
     return points;
 }
 
-void require_recovery(
-    const std::vector<delaunay32::Point>& failed_points,
-    std::size_t failed_allocation_bytes,
-    unsigned failed_allocation,
-    const std::vector<delaunay32::Point>& retry_points,
-    bool warm,
-    const std::string& label,
-    std::size_t thread_count = 1) {
+void require_recovery(const std::vector<delaunay32::Point>& failed_points,
+                      std::size_t failed_allocation_bytes,
+                      unsigned failed_allocation,
+                      const std::vector<delaunay32::Point>& retry_points,
+                      bool warm, const std::string& label,
+                      std::size_t thread_count = 1) {
     using namespace delaunay32;
     namespace support = benchmark_support;
     const TriangulationOptions options{thread_count, ResultDetail::Full};
@@ -114,16 +111,14 @@ void require_recovery(
     }
     failure_bytes.store(0, std::memory_order_relaxed);
     require(caught, label + ": allocation failure was not injected");
-    require(
-        allocations_remaining.load(std::memory_order_relaxed) == 0,
-        label + ": allocation failed before the intended vector");
+    require(allocations_remaining.load(std::memory_order_relaxed) == 0,
+            label + ": allocation failed before the intended vector");
 
     for (unsigned repeat = 0; repeat < 2; ++repeat) {
         candidate.set_points(retry_points);
         const TriangulationResult actual = candidate.triangulate();
-        require(
-            support::meshes_equal(expected.triangles, actual.triangles),
-            label + ": recovered triangle set differs");
+        require(support::meshes_equal(expected.triangles, actual.triangles),
+                label + ": recovered triangle set differs");
         // Parallel arena allocation can change triangle order between runs.
         // Reconstruct adjacency in the recovered result's own output order.
         std::vector<std::int64_t> adjacency(actual.triangles.size() * 3, -1);
@@ -131,13 +126,15 @@ void require_recovery(
         for (std::size_t i = 0; i < actual.triangles.size(); ++i) {
             const Triangle triangle = actual.triangles[i];
             const std::array<std::uint32_t, 3> vertices = {
-                triangle.i0, triangle.i1, triangle.i2,
+                triangle.i0,
+                triangle.i1,
+                triangle.i2,
             };
             for (std::size_t local = 0; local < 3; ++local) {
                 const std::size_t edge = i * 3 + local;
                 const auto found = first_edges.emplace(
-                    support::edge_key(
-                        vertices[local], vertices[(local + 1) % 3]),
+                    support::edge_key(vertices[local],
+                                      vertices[(local + 1) % 3]),
                     edge);
                 if (!found.second) {
                     const std::size_t opposite = found.first->second;
@@ -146,16 +143,13 @@ void require_recovery(
                 }
             }
         }
-        require(
-            actual.halfedges == adjacency &&
-                actual.hull == expected.hull &&
-                actual.representatives == expected.representatives,
-            label + ": recovered full result differs");
-        require(
-            actual.report.unique_points == retry_points.size() &&
-                actual.report.actual_thread_count ==
-                    expected.report.actual_thread_count,
-            label + ": recovered report differs");
+        require(actual.halfedges == adjacency && actual.hull == expected.hull &&
+                    actual.representatives == expected.representatives,
+                label + ": recovered full result differs");
+        require(actual.report.unique_points == retry_points.size() &&
+                    actual.report.actual_thread_count ==
+                        expected.report.actual_thread_count,
+                label + ": recovered report differs");
     }
 }
 
@@ -195,16 +189,12 @@ int main() {
         for (unsigned failed : {1U, 2U, 3U}) {
             for (bool warm : {false, true}) {
                 for (std::size_t retry_count : {17U, 50U, 120U}) {
-                    require_recovery(
-                        points,
-                        initial_bytes,
-                        failed,
-                        make_points(retry_count),
-                        warm,
-                        "initial arena allocation " +
-                            std::to_string(failed) + " retry " +
-                            std::to_string(retry_count) +
-                            (warm ? " reused" : " fresh"));
+                    require_recovery(points, initial_bytes, failed,
+                                     make_points(retry_count), warm,
+                                     "initial arena allocation " +
+                                         std::to_string(failed) + " retry " +
+                                         std::to_string(retry_count) +
+                                         (warm ? " reused" : " fresh"));
                 }
             }
         }
@@ -214,8 +204,8 @@ int main() {
         // any temporary face IDs and release every waiting worker.
         const auto export_points =
             delaunay32::benchmark_support::generate_points(
-                delaunay32::benchmark_support::Dataset::Uniform,
-                65536, 0xe87047ULL, 20000);
+                delaunay32::benchmark_support::Dataset::Uniform, 65536,
+                0xe87047ULL, 20000);
         delaunay32::Triangulator reference;
         reference.set_options({1, delaunay32::ResultDetail::Full});
         reference.set_points(export_points);
@@ -224,11 +214,11 @@ int main() {
             vector_allocation_bytes<std::int64_t>(full.halfedges.size());
         for (const std::size_t threads : {1U, 8U}) {
             for (bool warm : {false, true}) {
-                require_recovery(
-                    export_points, output_bytes, 1, export_points, warm,
-                    "full export allocation with " +
-                        std::to_string(threads) + " threads",
-                    threads);
+                require_recovery(export_points, output_bytes, 1, export_points,
+                                 warm,
+                                 "full export allocation with " +
+                                     std::to_string(threads) + " threads",
+                                 threads);
             }
         }
 
@@ -237,35 +227,27 @@ int main() {
         constexpr std::size_t limit = 262145;
         delaunay32::detail::EdgeArena::test_dart_limit = limit;
         const std::size_t growth_bytes = arena_allocation_bytes(limit * 2);
-        const auto growth_points = delaunay32::benchmark_support::generate_points(
-            delaunay32::benchmark_support::Dataset::Uniform,
-            60000,
-            0xa110ca7eULL,
-            20000);
+        const auto growth_points =
+            delaunay32::benchmark_support::generate_points(
+                delaunay32::benchmark_support::Dataset::Uniform, 60000,
+                0xa110ca7eULL, 20000);
         for (unsigned failed : {1U, 2U, 3U}) {
             for (std::size_t retry_count : {17U, 60000U, 70000U}) {
                 const auto retry =
                     delaunay32::benchmark_support::generate_points(
                         delaunay32::benchmark_support::Dataset::Uniform,
-                        retry_count,
-                        0xa110ca7eULL,
-                        20000);
+                        retry_count, 0xa110ca7eULL, 20000);
                 require_recovery(
-                    growth_points,
-                    growth_bytes,
-                    failed,
-                    retry,
-                    false,
-                    "serial arena growth allocation " +
-                        std::to_string(failed) + " retry " +
-                        std::to_string(retry_count));
+                    growth_points, growth_bytes, failed, retry, false,
+                    "serial arena growth allocation " + std::to_string(failed) +
+                        " retry " + std::to_string(retry_count));
             }
         }
         std::cout << "edge arena allocation recovery passed\n";
         return 0;
     } catch (const std::exception& error) {
-        std::cerr << "edge arena allocation recovery failed: "
-                  << error.what() << '\n';
+        std::cerr << "edge arena allocation recovery failed: " << error.what()
+                  << '\n';
         return 1;
     }
 }

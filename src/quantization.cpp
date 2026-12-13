@@ -49,24 +49,18 @@ struct FloatQuantizer {
         return static_cast<std::int32_t>(rounded);
     }
 
-    double error(
-        double value,
-        double origin,
-        std::int32_t quantized) const {
+    double error(double value, double origin, std::int32_t quantized) const {
         if (scale == 0.0) {
             return std::abs(value - origin);
         }
-        return std::abs(
-                   map(value, origin) -
-                   static_cast<double>(quantized)) /
+        return std::abs(map(value, origin) - static_cast<double>(quantized)) /
                scale;
     }
 };
 
 FloatBounds find_bounds(const std::vector<FloatPoint>& points) {
     if (points.empty()) {
-        throw std::invalid_argument(
-            "quantization requires at least one point");
+        throw std::invalid_argument("quantization requires at least one point");
     }
     const double first_x = points[0].x;
     const double first_y = points[0].y;
@@ -91,9 +85,8 @@ FloatBounds find_bounds(const std::vector<FloatPoint>& points) {
     return bounds;
 }
 
-FloatQuantizer make_quantizer(
-    const FloatBounds& bounds,
-    const QuantizationOptions& options) {
+FloatQuantizer make_quantizer(const FloatBounds& bounds,
+                              const QuantizationOptions& options) {
     const double target_span =
         static_cast<double>(Triangulator::kMaxCoordinateSpan);
     if (!std::isfinite(options.max_coordinate_error) ||
@@ -101,42 +94,32 @@ FloatQuantizer make_quantizer(
         throw std::invalid_argument(
             "maximum coordinate error must be finite and nonnegative");
     }
-    if (options.collision_policy !=
-            QuantizationCollisionPolicy::Allow &&
-        options.collision_policy !=
-            QuantizationCollisionPolicy::Reject) {
-        throw std::invalid_argument(
-            "unknown quantization collision policy");
+    if (options.collision_policy != QuantizationCollisionPolicy::Allow &&
+        options.collision_policy != QuantizationCollisionPolicy::Reject) {
+        throw std::invalid_argument("unknown quantization collision policy");
     }
 
     switch (options.mode) {
         case QuantizationMode::Automatic: {
-            const double maximum_span = std::max(
-                bounds.max_x - bounds.min_x,
-                bounds.max_y - bounds.min_y);
+            const double maximum_span = std::max(bounds.max_x - bounds.min_x,
+                                                 bounds.max_y - bounds.min_y);
             if (!std::isfinite(maximum_span)) {
                 throw std::invalid_argument(
                     "floating-point coordinate span is too large to "
                     "quantize");
             }
-            const double scale = maximum_span == 0.0
-                                     ? 0.0
-                                     : target_span / maximum_span;
+            const double scale =
+                maximum_span == 0.0 ? 0.0 : target_span / maximum_span;
             if (!std::isfinite(scale)) {
                 throw std::invalid_argument(
                     "floating-point coordinate span is too small to quantize");
             }
             return {
-                bounds.min_x,
-                bounds.min_y,
-                scale,
-                target_span,
-                true,
+                bounds.min_x, bounds.min_y, scale, target_span, true,
             };
         }
         case QuantizationMode::GridStep: {
-            if (!std::isfinite(options.grid_step) ||
-                options.grid_step <= 0.0) {
+            if (!std::isfinite(options.grid_step) || options.grid_step <= 0.0) {
                 throw std::invalid_argument(
                     "quantization grid step must be finite and positive");
             }
@@ -146,11 +129,7 @@ FloatQuantizer make_quantizer(
                     "quantization grid step produces an invalid scale");
             }
             return {
-                bounds.min_x,
-                bounds.min_y,
-                scale,
-                target_span,
-                false,
+                bounds.min_x, bounds.min_y, scale, target_span, false,
             };
         }
         case QuantizationMode::FixedScale: {
@@ -159,8 +138,7 @@ FloatQuantizer make_quantizer(
                 throw std::invalid_argument(
                     "fixed quantization origin must be finite");
             }
-            if (!std::isfinite(options.scale) ||
-                options.scale <= 0.0 ||
+            if (!std::isfinite(options.scale) || options.scale <= 0.0 ||
                 !std::isfinite(1.0 / options.scale)) {
                 throw std::invalid_argument(
                     "fixed quantization scale must be finite and positive");
@@ -178,17 +156,15 @@ FloatQuantizer make_quantizer(
 }
 
 std::uint64_t point_key(const Point& point) {
-    return (static_cast<std::uint64_t>(
-                static_cast<std::uint32_t>(point.x))
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(point.x))
             << 32U) |
            static_cast<std::uint32_t>(point.y);
 }
 
 }  // namespace
 
-QuantizationResult quantize(
-    const std::vector<FloatPoint>& points,
-    const QuantizationOptions& options) {
+QuantizationResult quantize(const std::vector<FloatPoint>& points,
+                            const QuantizationOptions& options) {
     const FloatQuantizer quantizer =
         make_quantizer(find_bounds(points), options);
 
@@ -205,10 +181,10 @@ QuantizationResult quantize(
     for (std::size_t i = 0; i < points.size(); ++i) {
         const double input_x = points[i].x;
         const double input_y = points[i].y;
-        const std::int32_t x = quantizer.quantize_coordinate(
-            input_x, quantizer.origin_x);
-        const std::int32_t y = quantizer.quantize_coordinate(
-            input_y, quantizer.origin_y);
+        const std::int32_t x =
+            quantizer.quantize_coordinate(input_x, quantizer.origin_x);
+        const std::int32_t y =
+            quantizer.quantize_coordinate(input_y, quantizer.origin_y);
         result.points[i] = {x, y};
         result.report.max_coordinate_error = std::max({
             result.report.max_coordinate_error,
@@ -221,16 +197,13 @@ QuantizationResult quantize(
     result.report.unique_points = unique.size();
     result.report.collapsed_points = points.size() - unique.size();
     if (options.max_coordinate_error > 0.0 &&
-        result.report.max_coordinate_error >
-            options.max_coordinate_error) {
+        result.report.max_coordinate_error > options.max_coordinate_error) {
         throw std::invalid_argument(
             "quantization exceeds the requested maximum coordinate error");
     }
-    if (options.collision_policy ==
-            QuantizationCollisionPolicy::Reject &&
+    if (options.collision_policy == QuantizationCollisionPolicy::Reject &&
         result.report.collapsed_points != 0) {
-        throw std::invalid_argument(
-            "quantization produced coincident points");
+        throw std::invalid_argument("quantization produced coincident points");
     }
     return result;
 }

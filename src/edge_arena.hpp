@@ -59,10 +59,9 @@ struct EdgeArena {
 
     static void finish_cursor(Cursor& cursor);
     template <bool ParallelAllocation = false>
-    std::uint32_t make_edge(
-        std::uint32_t origin_site,
-        std::uint32_t destination,
-        Cursor* cursor = nullptr);
+    std::uint32_t make_edge(std::uint32_t origin_site,
+                            std::uint32_t destination,
+                            Cursor* cursor = nullptr);
 
 private:
     void acquire_block(Cursor& cursor);
@@ -94,8 +93,7 @@ inline void EdgeArena::number_ranges() {
     std::uint32_t rank = 0;
     for (const Range range : ranges) {
         for (std::uint32_t block = range.first >> kBlockShift;
-             block << kBlockShift < range.last;
-             ++block) {
+             block << kBlockShift < range.last; ++block) {
             block_rank[block] = rank + (block << kBlockShift) - range.first;
         }
         rank += range.last - range.first;
@@ -109,13 +107,11 @@ inline void EdgeArena::acquire_block(Cursor& cursor) {
     }
     const std::size_t limit = capacity_limit;
     const std::size_t first =
-        cursor.block_counter->fetch_add(
-            kBlockDarts, std::memory_order_relaxed);
+        cursor.block_counter->fetch_add(kBlockDarts, std::memory_order_relaxed);
     if (first >= limit || limit - first < 2) {
         throw ParallelEdgeArenaExhausted{};
     }
-    const std::size_t last =
-        std::min(first + kBlockDarts, limit);
+    const std::size_t last = std::min(first + kBlockDarts, limit);
     cursor.next = static_cast<std::uint32_t>(first);
     cursor.end = static_cast<std::uint32_t>(last);
     cursor.range_first = cursor.next;
@@ -129,10 +125,8 @@ inline void EdgeArena::finish_cursor(Cursor& cursor) {
 }
 
 template <bool ParallelAllocation>
-std::uint32_t EdgeArena::make_edge(
-    std::uint32_t origin_site,
-    std::uint32_t destination,
-    Cursor* cursor) {
+std::uint32_t EdgeArena::make_edge(std::uint32_t origin_site,
+                                   std::uint32_t destination, Cursor* cursor) {
     std::uint32_t edge = 0;
     if constexpr (ParallelAllocation) {
         if (cursor == nullptr) {
@@ -145,8 +139,7 @@ std::uint32_t EdgeArena::make_edge(
         cursor->next += 2;
     } else {
         if (count + 2 > origin.size()) {
-            const std::size_t new_size =
-                std::max(origin.size() * 2, count + 2);
+            const std::size_t new_size = std::max(origin.size() * 2, count + 2);
             resize(new_size);
         }
         edge = static_cast<std::uint32_t>(count);

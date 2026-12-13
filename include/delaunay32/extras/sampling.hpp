@@ -58,12 +58,10 @@ public:
 
     // The sampler owns its configured polygon data. Integer coordinates are
     // exactly representable by FloatPoint and are converted internally.
-    void set_polygon_interiors(
-        std::vector<Point> points,
-        std::vector<PolygonDomain> domains);
-    void set_polygon_interiors(
-        std::vector<FloatPoint> points,
-        std::vector<PolygonDomain> domains);
+    void set_polygon_interiors(std::vector<Point> points,
+                               std::vector<PolygonDomain> domains);
+    void set_polygon_interiors(std::vector<FloatPoint> points,
+                               std::vector<PolygonDomain> domains);
 
     std::vector<FloatPoint> generate_uniform(
         const UniformSamplingOptions& options = {}) const;

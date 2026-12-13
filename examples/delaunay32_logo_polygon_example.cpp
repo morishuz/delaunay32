@@ -58,18 +58,15 @@ int main(int argc, char** argv) {
         // 3. Quantize outlines and samples together so they share one mapping.
         // Keeping the same order preserves every polygon and triangle index.
         std::vector<delaunay32::FloatPoint> source_points;
-        source_points.reserve(
-            geometry.points.size() + interior_points.size());
+        source_points.reserve(geometry.points.size() + interior_points.size());
         for (const delaunay32::Point& point : geometry.points) {
             source_points.push_back({
                 static_cast<double>(point.x),
                 static_cast<double>(point.y),
             });
         }
-        source_points.insert(
-            source_points.end(),
-            interior_points.begin(),
-            interior_points.end());
+        source_points.insert(source_points.end(), interior_points.begin(),
+                             interior_points.end());
         const delaunay32::QuantizationResult quantized =
             delaunay32::quantize(source_points);
 
@@ -94,14 +91,10 @@ int main(int argc, char** argv) {
         triangle_style.stroke = "#35566a";
         triangle_style.stroke_width = 0.3;
         triangle_style.palette = {
-            "#ffefc4",
-            "#aee3ff",
-            "#58d5d5",
-            "#6599af",
-            "#4d466e",
+            "#ffefc4", "#aee3ff", "#58d5d5", "#6599af", "#4d466e",
         };
-        svg.draw_colored_triangles(
-            source_points, result.triangles, triangle_style);
+        svg.draw_colored_triangles(source_points, result.triangles,
+                                   triangle_style);
 
         // Redraw the polygon rings so the letter edges and holes stay crisp.
         delaunay32::extras::SvgShapeStyle outline_style;
@@ -125,25 +118,20 @@ int main(int argc, char** argv) {
         title_style.fill = "#172326";
         title_style.font_size = 19.0;
         title_style.font_weight = "650";
-        svg.draw_text(
-            "Delaunay32 | polygon domains with jittered-grid samples",
-            28.0,
-            34.0,
-            title_style);
+        svg.draw_text("Delaunay32 | polygon domains with jittered-grid samples",
+                      28.0, 34.0, title_style);
         svg.render_to_svg(output_path);
 
-        std::cout << "wrote " << output_path << ": "
-                  << interior_points.size()
-                  << " jittered-grid interior points, "
-                  << outline_point_count << " outline points, "
-                  << polygon_count << " polygon domains, "
-                  << result.triangles.size() << " domain triangles, "
-                  << result.report.actual_thread_count << " worker threads\n";
+        std::cout << "wrote " << output_path << ": " << interior_points.size()
+                  << " jittered-grid interior points, " << outline_point_count
+                  << " outline points, " << polygon_count
+                  << " polygon domains, " << result.triangles.size()
+                  << " domain triangles, " << result.report.actual_thread_count
+                  << " worker threads\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Logo polygon example error: " << error.what() << '\n'
-                  << "Usage: " << argv[0]
-                  << " [outline.json] [output.svg]\n";
+                  << "Usage: " << argv[0] << " [outline.json] [output.svg]\n";
         return 1;
     }
 }

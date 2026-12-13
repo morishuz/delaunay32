@@ -6,17 +6,14 @@
 
 namespace delaunay32::detail {
 
-WorkerTeam::WorkerTeam(std::size_t thread_count)
-    : thread_count_(thread_count) {
+WorkerTeam::WorkerTeam(std::size_t thread_count) : thread_count_(thread_count) {
     if (thread_count_ == 0) {
-        throw std::invalid_argument(
-            "worker team needs at least one thread");
+        throw std::invalid_argument("worker team needs at least one thread");
     }
     workers_.reserve(thread_count_ - 1);
     try {
         for (std::size_t index = 1; index < thread_count_; ++index) {
-            workers_.emplace_back(
-                [this, index] { worker_loop(index); });
+            workers_.emplace_back([this, index] { worker_loop(index); });
         }
     } catch (...) {
         stop();
@@ -39,9 +36,8 @@ void WorkerTeam::stop() {
     }
 }
 
-void WorkerTeam::run(
-    std::size_t active_threads,
-    const std::function<void(std::size_t)>& operation) {
+void WorkerTeam::run(std::size_t active_threads,
+                     const std::function<void(std::size_t)>& operation) {
     if (active_threads == 0 || active_threads > thread_count_) {
         throw std::invalid_argument(
             "active worker count exceeds worker team size");
@@ -64,9 +60,8 @@ void WorkerTeam::run(
     }
 
     std::unique_lock<std::mutex> lock(mutex_);
-    complete_.wait(lock, [&] {
-        return completed_workers_ == active_threads_ - 1;
-    });
+    complete_.wait(lock,
+                   [&] { return completed_workers_ == active_threads_ - 1; });
     const std::exception_ptr worker_exception = first_exception_;
     operation_ = {};
     lock.unlock();
@@ -83,8 +78,7 @@ void WorkerTeam::worker_loop(std::size_t index) {
     while (true) {
         std::unique_lock<std::mutex> lock(mutex_);
         start_.wait(lock, [&] {
-            return stopping_ ||
-                   generation_ != observed_generation;
+            return stopping_ || generation_ != observed_generation;
         });
         if (stopping_) {
             return;

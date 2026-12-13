@@ -161,136 +161,88 @@ struct Triangulator::Impl {
     TriangulationResult make_result(
         PredicateWidth predicate_width,
         std::vector<std::uint32_t>&& representatives);
-    void sort_points_morton(
-        std::size_t thread_count,
-        std::uint32_t maximum_key);
+    void sort_points_morton(std::size_t thread_count,
+                            std::uint32_t maximum_key);
     void mark_outer_face();
-    template <
-        bool WidePredicates,
-        bool ParallelAllocation = false>
-    HullEdges build_range(
-        std::size_t first,
-        std::size_t last,
-        EdgeCursor* cursor);
-    template <
-        bool WidePredicates,
-        bool ParallelAllocation = false>
-    DirectionalHulls build_morton_range(
-        std::size_t first,
-        std::size_t last,
-        EdgeCursor* cursor = nullptr);
-    template <
-        bool WidePredicates,
-        bool ParallelAllocation = false>
-    inline HullEdges merge_hulls_inline(
-        HullEdges left,
-        HullEdges right,
-        EdgeCursor* cursor = nullptr,
-        OuterBridges* bridges = nullptr);
-    template <
-        bool WidePredicates,
-        bool ParallelAllocation = false>
-    HullEdges merge_hulls(
-        HullEdges left,
-        HullEdges right,
-        EdgeCursor* cursor = nullptr,
-        OuterBridges* bridges = nullptr);
-    template <
-        bool WidePredicates,
-        bool ParallelAllocation = false>
-    DirectionalHulls merge_directional_hulls(
-        const DirectionalHulls& left,
-        const DirectionalHulls& right,
-        bool horizontal,
-        EdgeCursor* cursor);
-    DirectionalHulls scan_directional_hulls(
-        std::uint32_t outer_seed) const;
+    template <bool WidePredicates, bool ParallelAllocation = false>
+    HullEdges build_range(std::size_t first, std::size_t last,
+                          EdgeCursor* cursor);
+    template <bool WidePredicates, bool ParallelAllocation = false>
+    DirectionalHulls build_morton_range(std::size_t first, std::size_t last,
+                                        EdgeCursor* cursor = nullptr);
+    template <bool WidePredicates, bool ParallelAllocation = false>
+    inline HullEdges merge_hulls_inline(HullEdges left, HullEdges right,
+                                        EdgeCursor* cursor = nullptr,
+                                        OuterBridges* bridges = nullptr);
+    template <bool WidePredicates, bool ParallelAllocation = false>
+    HullEdges merge_hulls(HullEdges left, HullEdges right,
+                          EdgeCursor* cursor = nullptr,
+                          OuterBridges* bridges = nullptr);
+    template <bool WidePredicates, bool ParallelAllocation = false>
+    DirectionalHulls merge_directional_hulls(const DirectionalHulls& left,
+                                             const DirectionalHulls& right,
+                                             bool horizontal,
+                                             EdgeCursor* cursor);
+    DirectionalHulls scan_directional_hulls(std::uint32_t outer_seed) const;
     static std::uint32_t morton_code(std::uint32_t x, std::uint32_t y);
     MortonSplit find_morton_split(std::size_t first, std::size_t last) const;
-    std::size_t add_parallel_node(
-        std::size_t first,
-        std::size_t last,
-        std::size_t target_size,
-        std::vector<ParallelNode>& nodes,
-        std::vector<std::size_t>& leaves) const;
+    std::size_t add_parallel_node(std::size_t first, std::size_t last,
+                                  std::size_t target_size,
+                                  std::vector<ParallelNode>& nodes,
+                                  std::vector<std::size_t>& leaves) const;
     template <bool WidePredicates>
-    DirectionalHulls build_parallel(
-        std::size_t thread_count,
-        detail::WorkerTeam& workers);
+    DirectionalHulls build_parallel(std::size_t thread_count,
+                                    detail::WorkerTeam& workers);
     template <bool ParallelAllocation = false>
-    std::uint32_t connect(
-        std::uint32_t a,
-        std::uint32_t b,
-        EdgeCursor* cursor = nullptr);
+    std::uint32_t connect(std::uint32_t a, std::uint32_t b,
+                          EdgeCursor* cursor = nullptr);
     void splice(std::uint32_t a, std::uint32_t b);
     void delete_edge(std::uint32_t edge);
     void flip_edge(std::uint32_t edge);
     bool is_live_edge(std::uint32_t edge) const;
     bool is_constrained(std::uint32_t edge) const;
     void mark_constrained(std::uint32_t edge);
-    bool left_face_opposite(
-        std::uint32_t edge,
-        std::uint32_t& opposite) const;
+    bool left_face_opposite(std::uint32_t edge, std::uint32_t& opposite) const;
     bool can_flip(std::uint32_t edge) const;
-    bool active_in_circle(
-        std::uint32_t a,
-        std::uint32_t b,
-        std::uint32_t c,
-        std::uint32_t d) const;
+    bool active_in_circle(std::uint32_t a, std::uint32_t b, std::uint32_t c,
+                          std::uint32_t d) const;
     void build_constraint_indices(
         const std::vector<std::uint32_t>& representatives,
         std::size_t original_point_count);
-    void recover_constraints(
-        const std::vector<Constraint>& constraints);
-    void recover_constraint(
-        std::uint32_t a,
-        std::uint32_t b,
-        std::vector<std::uint32_t>& legalization_queue);
+    void recover_constraints(const std::vector<Constraint>& constraints);
+    void recover_constraint(std::uint32_t a, std::uint32_t b,
+                            std::vector<std::uint32_t>& legalization_queue);
     void queue_constraint_legalization(
-        std::uint32_t edge,
-        std::vector<std::uint32_t>& legalization_queue);
+        std::uint32_t edge, std::vector<std::uint32_t>& legalization_queue);
     void seed_constraint_legalization(
-        std::uint32_t edge,
-        std::vector<std::uint32_t>& legalization_queue);
+        std::uint32_t edge, std::vector<std::uint32_t>& legalization_queue);
     void queue_quadrilateral_sides(
-        std::uint32_t edge,
-        std::vector<std::uint32_t>& legalization_queue);
-    std::uint32_t find_edge(
-        std::uint32_t origin,
-        std::uint32_t destination) const;
-    std::uint32_t first_collinear_edge(
-        std::uint32_t origin,
-        std::uint32_t destination) const;
-    std::vector<std::uint32_t> crossed_edges(
-        std::uint32_t a,
-        std::uint32_t b,
-        std::uint32_t& reached) const;
-    bool properly_intersects(
-        std::uint32_t edge,
-        std::uint32_t a,
-        std::uint32_t b) const;
+        std::uint32_t edge, std::vector<std::uint32_t>& legalization_queue);
+    std::uint32_t find_edge(std::uint32_t origin,
+                            std::uint32_t destination) const;
+    std::uint32_t first_collinear_edge(std::uint32_t origin,
+                                       std::uint32_t destination) const;
+    std::vector<std::uint32_t> crossed_edges(std::uint32_t a, std::uint32_t b,
+                                             std::uint32_t& reached) const;
+    bool properly_intersects(std::uint32_t edge, std::uint32_t a,
+                             std::uint32_t b) const;
     void legalize_unconstrained_edges(
         std::vector<std::uint32_t>& legalization_queue);
-    bool drop_skipped_points(
-        const std::vector<PolygonError>& errors, bool topology_built);
-    std::uint32_t first_boundary_edge(
-        std::uint32_t origin,
-        std::uint32_t destination) const;
-    void mark_polygon_excluded_faces(
-        const std::vector<detail::Rings>& domains);
+    bool drop_skipped_points(const std::vector<PolygonError>& errors,
+                             bool topology_built);
+    std::uint32_t first_boundary_edge(std::uint32_t origin,
+                                      std::uint32_t destination) const;
+    void mark_polygon_excluded_faces(const std::vector<detail::Rings>& domains);
     void finish_triangle_export();
     void finish_full_export();
     void export_hull();
-    static std::size_t checked_flat_edge_count(
-        std::size_t triangle_count);
+    static std::size_t checked_flat_edge_count(std::size_t triangle_count);
     // Keep discovery inline in both triangle-only and full-result exporters.
     // `ranks` is arena_.block_rank, or null when address order is the rank
     // order; callers hoist it out of their scan loops.
-    bool find_export_face(
-        std::uint32_t start,
-        std::uint32_t& second,
-        std::uint32_t& third,
-        const std::uint32_t* ranks) const {
+    bool find_export_face(std::uint32_t start, std::uint32_t& second,
+                          std::uint32_t& third,
+                          const std::uint32_t* ranks) const {
         if ((arena_.origin[start] & kVisitedBit) != 0) {
             return false;
         }
@@ -313,8 +265,8 @@ struct Triangulator::Impl {
     // Calls visit(dart) for the darts of one worker's contiguous slice of
     // the edge ranges.
     template <typename Visit>
-    void for_each_range_dart(
-        std::size_t worker, std::size_t workers, const Visit& visit) const {
+    void for_each_range_dart(std::size_t worker, std::size_t workers,
+                             const Visit& visit) const {
         const std::size_t count = arena_.ranges.size();
         const std::size_t last = count * (worker + 1) / workers;
         for (std::size_t i = count * worker / workers; i < last; ++i) {
@@ -327,8 +279,8 @@ struct Triangulator::Impl {
     // Calls visit(first, second, third) with the darts of each exported face
     // owned by one worker's slice.
     template <typename Visit>
-    void for_each_export_face(
-        std::size_t worker, std::size_t workers, const Visit& visit) const {
+    void for_each_export_face(std::size_t worker, std::size_t workers,
+                              const Visit& visit) const {
         const std::uint32_t* const ranks = export_ranks();
         for_each_range_dart(worker, workers, [&](std::uint32_t start) {
             std::uint32_t second = 0;
@@ -341,24 +293,20 @@ struct Triangulator::Impl {
 
     static std::uint32_t sym(std::uint32_t edge) { return edge ^ 1U; }
     std::uint32_t org(std::uint32_t edge) const { return arena_.origin[edge]; }
-    std::uint32_t dest(std::uint32_t edge) const { return arena_.origin[sym(edge)]; }
+    std::uint32_t dest(std::uint32_t edge) const {
+        return arena_.origin[sym(edge)];
+    }
     std::uint32_t onext(std::uint32_t edge) const { return arena_.next[edge]; }
     std::uint32_t oprev(std::uint32_t edge) const { return arena_.prev[edge]; }
     std::uint32_t lnext(std::uint32_t edge) const { return oprev(sym(edge)); }
 
-    std::int64_t orient(std::uint32_t a, std::uint32_t b, std::uint32_t c) const;
-    bool left_of(
-        std::uint32_t point,
-        std::uint32_t edge) const;
-    bool right_of(
-        std::uint32_t point,
-        std::uint32_t edge) const;
+    std::int64_t orient(std::uint32_t a, std::uint32_t b,
+                        std::uint32_t c) const;
+    bool left_of(std::uint32_t point, std::uint32_t edge) const;
+    bool right_of(std::uint32_t point, std::uint32_t edge) const;
     template <bool WidePredicates>
-    bool in_circle(
-        std::uint32_t a,
-        std::uint32_t b,
-        std::uint32_t c,
-        std::uint32_t d) const;
+    bool in_circle(std::uint32_t a, std::uint32_t b, std::uint32_t c,
+                   std::uint32_t d) const;
 };
 
 }  // namespace delaunay32

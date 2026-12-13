@@ -37,9 +37,8 @@ void Triangulator::Impl::finish_triangle_export() {
     //
     //   face walks -> worker 0 prefix sum/resize -> contiguous copies
     const auto run = [&](std::size_t worker_index) {
-        std::vector<Triangle>& buffer = worker_index == 0
-                                            ? triangles_out_
-                                            : export_scratch_[worker_index];
+        std::vector<Triangle>& buffer =
+            worker_index == 0 ? triangles_out_ : export_scratch_[worker_index];
         try {
             buffer.clear();
             buffer.reserve(points_.size() * 2 / worker_count + 1);
@@ -57,18 +56,17 @@ void Triangulator::Impl::finish_triangle_export() {
                 return;
             }
             if (worker_index == 0) {
-                std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
+                std::partial_sum(offsets.begin(), offsets.end(),
+                                 offsets.begin());
                 triangles_out_.resize(offsets.back());
             }
             if (!barrier.wait()) {
                 return;
             }
             if (worker_index != 0) {
-                std::copy(
-                    buffer.begin(),
-                    buffer.end(),
-                    triangles_out_.begin() +
-                        static_cast<std::ptrdiff_t>(offsets[worker_index]));
+                std::copy(buffer.begin(), buffer.end(),
+                          triangles_out_.begin() + static_cast<std::ptrdiff_t>(
+                                                       offsets[worker_index]));
                 buffer.clear();
             }
         } catch (...) {
@@ -98,8 +96,8 @@ void Triangulator::Impl::export_hull() {
     // The outer face visits both sides of every edge of a collinear input,
     // and each hull vertex of any other input once.
     if (hull_out_.size() > points_.size()) {
-        const auto endpoints = std::minmax_element(
-            points_.begin(), points_.end(), SiteLessXY{});
+        const auto endpoints =
+            std::minmax_element(points_.begin(), points_.end(), SiteLessXY{});
         hull_out_ = {
             endpoints.first->original,
             endpoints.second->original,
@@ -110,8 +108,7 @@ void Triangulator::Impl::export_hull() {
     // lnext traverses the outer face clockwise. Public hull indices are
     // counterclockwise and start at the lowest original input index.
     std::reverse(hull_out_.begin(), hull_out_.end());
-    const auto start = std::min_element(
-        hull_out_.begin(), hull_out_.end());
+    const auto start = std::min_element(hull_out_.begin(), hull_out_.end());
     std::rotate(hull_out_.begin(), start, hull_out_.end());
 }
 
@@ -139,21 +136,23 @@ void Triangulator::Impl::finish_full_export() {
             std::size_t count = 0;
             if (worker_index == 0) {
                 triangles_out_.reserve(points_.size() * 2 / worker_count + 1);
-                for_each_face([&](std::uint32_t a, std::uint32_t b,
-                                  std::uint32_t c) {
-                    triangles_out_.push_back({a, b, c});
-                });
+                for_each_face(
+                    [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+                        triangles_out_.push_back({a, b, c});
+                    });
                 count = triangles_out_.size();
             } else {
-                for_each_face([&](std::uint32_t, std::uint32_t,
-                                  std::uint32_t) { ++count; });
+                for_each_face([&](std::uint32_t, std::uint32_t, std::uint32_t) {
+                    ++count;
+                });
             }
             offsets[worker_index + 1] = count;
             if (!barrier.wait()) {
                 return;
             }
             if (worker_index == 0) {
-                std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
+                std::partial_sum(offsets.begin(), offsets.end(),
+                                 offsets.begin());
                 triangles_out_.resize(offsets.back());
                 halfedges_out_.resize(checked_flat_edge_count(offsets.back()));
             }
@@ -162,10 +161,10 @@ void Triangulator::Impl::finish_full_export() {
             }
             if (worker_index != 0) {
                 std::size_t triangle = offsets[worker_index];
-                for_each_face([&](std::uint32_t a, std::uint32_t b,
-                                  std::uint32_t c) {
-                    triangles_out_[triangle++] = {a, b, c};
-                });
+                for_each_face(
+                    [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+                        triangles_out_[triangle++] = {a, b, c};
+                    });
             }
             if (!barrier.wait()) {
                 return;
@@ -173,8 +172,7 @@ void Triangulator::Impl::finish_full_export() {
             // Face discovery reads arena_.next, so the map waits until every
             // worker has finished scanning.
             for (std::size_t i = offsets[worker_index];
-                 i < offsets[worker_index + 1];
-                 ++i) {
+                 i < offsets[worker_index + 1]; ++i) {
                 const Triangle& triangle = triangles_out_[i];
                 const auto flat_edge = static_cast<std::uint32_t>(i * 3);
                 arena_.next[triangle.i0] = flat_edge;
@@ -185,8 +183,7 @@ void Triangulator::Impl::finish_full_export() {
                 return;
             }
             for (std::size_t i = offsets[worker_index];
-                 i < offsets[worker_index + 1];
-                 ++i) {
+                 i < offsets[worker_index + 1]; ++i) {
                 Triangle& triangle = triangles_out_[i];
                 std::size_t flat_edge = i * 3;
                 for (const std::uint32_t dart :

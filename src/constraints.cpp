@@ -31,8 +31,7 @@ void Triangulator::Impl::build_constraint_indices(
         constraints_.original_to_site[points_[site].original] =
             static_cast<std::uint32_t>(site);
     }
-    for (std::size_t original = 0;
-         original < original_point_count;
+    for (std::size_t original = 0; original < original_point_count;
          ++original) {
         if (constraints_.original_to_site[original] != kDeletedEdge) {
             continue;
@@ -43,9 +42,8 @@ void Triangulator::Impl::build_constraint_indices(
     }
 }
 
-std::uint32_t Triangulator::Impl::find_edge(
-    std::uint32_t origin,
-    std::uint32_t destination) const {
+std::uint32_t Triangulator::Impl::find_edge(std::uint32_t origin,
+                                            std::uint32_t destination) const {
     const std::uint32_t start = constraints_.site_edge[origin];
     if (start == kDeletedEdge || org(start) != origin) {
         throw std::logic_error("invalid site-to-edge mapping");
@@ -61,14 +59,12 @@ std::uint32_t Triangulator::Impl::find_edge(
 }
 
 std::uint32_t Triangulator::Impl::first_collinear_edge(
-    std::uint32_t origin,
-    std::uint32_t destination) const {
+    std::uint32_t origin, std::uint32_t destination) const {
     const Site& a = points_[origin];
     const Site& b = points_[destination];
     const std::uint32_t start = constraints_.site_edge[origin];
     std::uint32_t best = kDeletedEdge;
-    std::uint64_t best_distance =
-        std::numeric_limits<std::uint64_t>::max();
+    std::uint64_t best_distance = std::numeric_limits<std::uint64_t>::max();
     std::uint32_t edge = start;
     do {
         const std::uint32_t candidate = dest(edge);
@@ -76,20 +72,16 @@ std::uint32_t Triangulator::Impl::first_collinear_edge(
             orient(origin, destination, candidate) == 0) {
             const Site& p = points_[candidate];
             const bool between =
-                p.x >= std::min(a.x, b.x) &&
-                p.x <= std::max(a.x, b.x) &&
-                p.y >= std::min(a.y, b.y) &&
-                p.y <= std::max(a.y, b.y) &&
+                p.x >= std::min(a.x, b.x) && p.x <= std::max(a.x, b.x) &&
+                p.y >= std::min(a.y, b.y) && p.y <= std::max(a.y, b.y) &&
                 (p.x != a.x || p.y != a.y);
             if (between) {
-                const std::int64_t dx =
-                    static_cast<std::int64_t>(p.x) - a.x;
-                const std::int64_t dy =
-                    static_cast<std::int64_t>(p.y) - a.y;
-                const std::uint64_t ux = static_cast<std::uint64_t>(
-                    dx < 0 ? -dx : dx);
-                const std::uint64_t uy = static_cast<std::uint64_t>(
-                    dy < 0 ? -dy : dy);
+                const std::int64_t dx = static_cast<std::int64_t>(p.x) - a.x;
+                const std::int64_t dy = static_cast<std::int64_t>(p.y) - a.y;
+                const std::uint64_t ux =
+                    static_cast<std::uint64_t>(dx < 0 ? -dx : dx);
+                const std::uint64_t uy =
+                    static_cast<std::uint64_t>(dy < 0 ? -dy : dy);
                 const std::uint64_t distance = ux * ux + uy * uy;
                 if (distance < best_distance) {
                     best = edge;
@@ -102,10 +94,9 @@ std::uint32_t Triangulator::Impl::first_collinear_edge(
     return best;
 }
 
-bool Triangulator::Impl::properly_intersects(
-    std::uint32_t edge,
-    std::uint32_t a,
-    std::uint32_t b) const {
+bool Triangulator::Impl::properly_intersects(std::uint32_t edge,
+                                             std::uint32_t a,
+                                             std::uint32_t b) const {
     const std::uint32_t u = org(edge);
     const std::uint32_t v = dest(edge);
     return opposite_signs(orient(a, b, u), orient(a, b, v)) &&
@@ -113,9 +104,7 @@ bool Triangulator::Impl::properly_intersects(
 }
 
 std::vector<std::uint32_t> Triangulator::Impl::crossed_edges(
-    std::uint32_t a,
-    std::uint32_t b,
-    std::uint32_t& reached) const {
+    std::uint32_t a, std::uint32_t b, std::uint32_t& reached) const {
     reached = b;
     std::uint32_t crossed = kDeletedEdge;
     const std::uint32_t start = constraints_.site_edge[a];
@@ -172,8 +161,7 @@ std::vector<std::uint32_t> Triangulator::Impl::crossed_edges(
 }
 
 void Triangulator::Impl::recover_constraint(
-    std::uint32_t a,
-    std::uint32_t b,
+    std::uint32_t a, std::uint32_t b,
     std::vector<std::uint32_t>& legalization_queue) {
     while (a != b) {
         const std::uint32_t existing = find_edge(a, b);
@@ -192,24 +180,20 @@ void Triangulator::Impl::recover_constraint(
         }
 
         std::uint32_t reached = b;
-        const std::vector<std::uint32_t> crossed =
-            crossed_edges(a, b, reached);
+        const std::vector<std::uint32_t> crossed = crossed_edges(a, b, reached);
         // A crossed diagonal can initially be nonflippable. Cycling those
         // diagonals lets neighboring flips make their quadrilaterals convex.
-        std::deque<std::uint32_t> pending(
-            crossed.begin(), crossed.end());
+        std::deque<std::uint32_t> pending(crossed.begin(), crossed.end());
         std::size_t blocked = 0;
         std::size_t flips = 0;
         const std::size_t crossing_count = crossed.size();
-        const std::size_t maximum =
-            std::numeric_limits<std::size_t>::max();
+        const std::size_t maximum = std::numeric_limits<std::size_t>::max();
         const bool flip_bound_overflows =
             crossing_count != 0 &&
             crossing_count > (maximum - 64) / 8 / crossing_count;
-        const std::size_t maximum_flips = flip_bound_overflows
-                                              ? maximum
-                                              : 64 + crossing_count *
-                                                         crossing_count * 8;
+        const std::size_t maximum_flips =
+            flip_bound_overflows ? maximum
+                                 : 64 + crossing_count * crossing_count * 8;
 
         while (!pending.empty()) {
             const std::uint32_t edge = pending.front();
@@ -257,8 +241,7 @@ void Triangulator::Impl::recover_constraint(
 }
 
 void Triangulator::Impl::queue_constraint_legalization(
-    std::uint32_t edge,
-    std::vector<std::uint32_t>& legalization_queue) {
+    std::uint32_t edge, std::vector<std::uint32_t>& legalization_queue) {
     const std::uint32_t pair = edge & ~1U;
     if ((constraints_.edge_flags[pair] & kLegalizationQueuedBit) != 0) {
         return;
@@ -269,8 +252,7 @@ void Triangulator::Impl::queue_constraint_legalization(
 }
 
 void Triangulator::Impl::seed_constraint_legalization(
-    std::uint32_t edge,
-    std::vector<std::uint32_t>& legalization_queue) {
+    std::uint32_t edge, std::vector<std::uint32_t>& legalization_queue) {
     // A diagonal swap can change local Delaunay legality only for the new
     // diagonal and the four sides of its quadrilateral. The input topology is
     // already legal, so the union of these neighborhoods is a complete Lawson
@@ -280,8 +262,7 @@ void Triangulator::Impl::seed_constraint_legalization(
 }
 
 void Triangulator::Impl::queue_quadrilateral_sides(
-    std::uint32_t edge,
-    std::vector<std::uint32_t>& legalization_queue) {
+    std::uint32_t edge, std::vector<std::uint32_t>& legalization_queue) {
     const std::uint32_t left_next = lnext(edge);
     const std::uint32_t right_next = lnext(sym(edge));
     queue_constraint_legalization(left_next, legalization_queue);
@@ -332,30 +313,27 @@ void Triangulator::Impl::recover_constraints(
         std::uint32_t a = constraints_.original_to_site[constraint.i0];
         std::uint32_t b = constraints_.original_to_site[constraint.i1];
         if (a == b) {
-            throw std::invalid_argument(
-                "constraint endpoints are coincident");
+            throw std::invalid_argument("constraint endpoints are coincident");
         }
         if (points_[b].original < points_[a].original) {
             std::swap(a, b);
         }
         normalized.emplace_back(a, b);
     }
-    std::sort(
-        normalized.begin(), normalized.end(),
-        [&](const auto& lhs, const auto& rhs) {
-            const auto lhs_key = std::pair<std::uint32_t, std::uint32_t>{
-                points_[lhs.first].original,
-                points_[lhs.second].original,
-            };
-            const auto rhs_key = std::pair<std::uint32_t, std::uint32_t>{
-                points_[rhs.first].original,
-                points_[rhs.second].original,
-            };
-            return lhs_key < rhs_key;
-        });
-    normalized.erase(
-        std::unique(normalized.begin(), normalized.end()),
-        normalized.end());
+    std::sort(normalized.begin(), normalized.end(),
+              [&](const auto& lhs, const auto& rhs) {
+                  const auto lhs_key = std::pair<std::uint32_t, std::uint32_t>{
+                      points_[lhs.first].original,
+                      points_[lhs.second].original,
+                  };
+                  const auto rhs_key = std::pair<std::uint32_t, std::uint32_t>{
+                      points_[rhs.first].original,
+                      points_[rhs.second].original,
+                  };
+                  return lhs_key < rhs_key;
+              });
+    normalized.erase(std::unique(normalized.begin(), normalized.end()),
+                     normalized.end());
     if (normalized.empty()) {
         return;
     }
@@ -406,17 +384,14 @@ void Triangulator::Impl::recover_constraints(
 
     std::vector<std::uint32_t> legalization_queue;
     for (const auto& constraint : normalized) {
-        recover_constraint(
-            constraint.first,
-            constraint.second,
-            legalization_queue);
+        recover_constraint(constraint.first, constraint.second,
+                           legalization_queue);
     }
     legalize_unconstrained_edges(legalization_queue);
 }
 
 std::uint32_t Triangulator::Impl::first_boundary_edge(
-    std::uint32_t origin,
-    std::uint32_t destination) const {
+    std::uint32_t origin, std::uint32_t destination) const {
     std::uint32_t edge = find_edge(origin, destination);
     if (edge == kDeletedEdge) {
         edge = first_collinear_edge(origin, destination);
@@ -444,8 +419,7 @@ void Triangulator::Impl::mark_polygon_excluded_faces(
         for (const detail::Ring& ring : rings) {
             for (std::size_t i = 0; i < ring.size(); ++i) {
                 std::uint32_t origin = ring[i];
-                const std::uint32_t destination =
-                    ring[(i + 1) % ring.size()];
+                const std::uint32_t destination = ring[(i + 1) % ring.size()];
                 while (origin != destination) {
                     const std::uint32_t edge =
                         first_boundary_edge(origin, destination);
@@ -463,8 +437,7 @@ void Triangulator::Impl::mark_polygon_excluded_faces(
         while (!pending.empty()) {
             const std::uint32_t seed = pending.front();
             pending.pop_front();
-            if (seed >= marks.size() ||
-                (marks[seed] & kExcludedBit) != 0) {
+            if (seed >= marks.size() || (marks[seed] & kExcludedBit) != 0) {
                 continue;
             }
 

@@ -38,39 +38,30 @@ inline const char* dataset_name(Dataset dataset) {
 }
 
 inline std::uint64_t point_key(std::int32_t x, std::int32_t y) {
-    return (static_cast<std::uint64_t>(
-                static_cast<std::uint32_t>(x))
-            << 32U) |
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(x)) << 32U) |
            static_cast<std::uint32_t>(y);
 }
 
-inline std::vector<Point> generate_points(
-    Dataset dataset,
-    std::size_t count,
-    std::uint64_t seed,
-    std::int32_t domain = 100000) {
+inline std::vector<Point> generate_points(Dataset dataset, std::size_t count,
+                                          std::uint64_t seed,
+                                          std::int32_t domain = 100000) {
     if (domain < 2) {
-        throw std::invalid_argument(
-            "point count exceeds the integer domain");
+        throw std::invalid_argument("point count exceeds the integer domain");
     }
-    const std::uint64_t unsigned_domain =
-        static_cast<std::uint64_t>(domain);
+    const std::uint64_t unsigned_domain = static_cast<std::uint64_t>(domain);
     const std::uint64_t capacity = unsigned_domain * unsigned_domain;
     if (count > capacity) {
-        throw std::invalid_argument(
-            "point count exceeds the integer domain");
+        throw std::invalid_argument("point count exceeds the integer domain");
     }
 
     std::mt19937_64 random(seed);
     std::uniform_int_distribution<std::int32_t> coordinate(0, domain - 1);
     std::uniform_int_distribution<int> cluster_index(0, 7);
-    std::uniform_int_distribution<std::int32_t> cluster_offset(
-        -domain / 20,
-        domain / 20);
+    std::uniform_int_distribution<std::int32_t> cluster_offset(-domain / 20,
+                                                               domain / 20);
     std::uniform_int_distribution<int> band_index(0, 3);
-    std::uniform_int_distribution<std::int32_t> diagonal_jitter(
-        -domain / 100,
-        domain / 100);
+    std::uniform_int_distribution<std::int32_t> diagonal_jitter(-domain / 100,
+                                                                domain / 100);
     const std::array<std::array<std::int32_t, 2>, 8> centers = {{
         {domain / 8, domain / 8},
         {3 * domain / 8, domain / 8},
@@ -97,25 +88,22 @@ inline std::vector<Point> generate_points(
         if (dataset == Dataset::Uniform) {
             point = {coordinate(random), coordinate(random)};
         } else if (dataset == Dataset::Clustered) {
-            const auto& center = centers[
-                static_cast<std::size_t>(cluster_index(random))];
-            point.x = std::clamp(
-                center[0] + cluster_offset(random),
-                std::int32_t{0},
-                static_cast<std::int32_t>(domain - 1));
-            point.y = std::clamp(
-                center[1] + cluster_offset(random),
-                std::int32_t{0},
-                static_cast<std::int32_t>(domain - 1));
+            const auto& center =
+                centers[static_cast<std::size_t>(cluster_index(random))];
+            point.x =
+                std::clamp(center[0] + cluster_offset(random), std::int32_t{0},
+                           static_cast<std::int32_t>(domain - 1));
+            point.y =
+                std::clamp(center[1] + cluster_offset(random), std::int32_t{0},
+                           static_cast<std::int32_t>(domain - 1));
         } else {
             point.x = coordinate(random);
             const std::int64_t raw_y =
                 static_cast<std::int64_t>(point.x) +
-                diagonal_offsets[
-                    static_cast<std::size_t>(band_index(random))] +
+                diagonal_offsets[static_cast<std::size_t>(band_index(random))] +
                 diagonal_jitter(random);
-            point.y = static_cast<std::int32_t>(
-                (raw_y % domain + domain) % domain);
+            point.y =
+                static_cast<std::int32_t>((raw_y % domain + domain) % domain);
         }
         if (occupied.insert(point_key(point.x, point.y)).second) {
             points.push_back(point);
@@ -137,38 +125,30 @@ inline Triangle canonical_triangle(Triangle triangle) {
     return triangle;
 }
 
-inline bool meshes_equal(
-    std::vector<Triangle> a,
-    std::vector<Triangle> b) {
+inline bool meshes_equal(std::vector<Triangle> a, std::vector<Triangle> b) {
     const auto canonicalize = [](std::vector<Triangle>& triangles) {
         for (Triangle& triangle : triangles) {
             triangle = canonical_triangle(triangle);
         }
-        std::sort(
-            triangles.begin(),
-            triangles.end(),
-            [](const Triangle& lhs, const Triangle& rhs) {
-                if (lhs.i0 != rhs.i0) {
-                    return lhs.i0 < rhs.i0;
-                }
-                if (lhs.i1 != rhs.i1) {
-                    return lhs.i1 < rhs.i1;
-                }
-                return lhs.i2 < rhs.i2;
-            });
+        std::sort(triangles.begin(), triangles.end(),
+                  [](const Triangle& lhs, const Triangle& rhs) {
+                      if (lhs.i0 != rhs.i0) {
+                          return lhs.i0 < rhs.i0;
+                      }
+                      if (lhs.i1 != rhs.i1) {
+                          return lhs.i1 < rhs.i1;
+                      }
+                      return lhs.i2 < rhs.i2;
+                  });
     };
     canonicalize(a);
     canonicalize(b);
     return a.size() == b.size() &&
-           std::equal(
-               a.begin(),
-               a.end(),
-               b.begin(),
-               [](const Triangle& lhs, const Triangle& rhs) {
-                   return lhs.i0 == rhs.i0 &&
-                          lhs.i1 == rhs.i1 &&
-                          lhs.i2 == rhs.i2;
-               });
+           std::equal(a.begin(), a.end(), b.begin(),
+                      [](const Triangle& lhs, const Triangle& rhs) {
+                          return lhs.i0 == rhs.i0 && lhs.i1 == rhs.i1 &&
+                                 lhs.i2 == rhs.i2;
+                      });
 }
 
 #if defined(__SIZEOF_INT128__)
@@ -177,10 +157,7 @@ using Exact = __int128_t;
 using Exact = long double;
 #endif
 
-inline Exact orient(
-    const Point& a,
-    const Point& b,
-    const Point& c) {
+inline Exact orient(const Point& a, const Point& b, const Point& c) {
     const Exact abx = static_cast<Exact>(b.x) - a.x;
     const Exact aby = static_cast<Exact>(b.y) - a.y;
     const Exact acx = static_cast<Exact>(c.x) - a.x;
@@ -188,11 +165,8 @@ inline Exact orient(
     return abx * acy - aby * acx;
 }
 
-inline bool inside_circumcircle(
-    const Point& a,
-    const Point& b,
-    const Point& c,
-    const Point& d) {
+inline bool inside_circumcircle(const Point& a, const Point& b, const Point& c,
+                                const Point& d) {
     const Exact ax = static_cast<Exact>(a.x) - d.x;
     const Exact ay = static_cast<Exact>(a.y) - d.y;
     const Exact bx = static_cast<Exact>(b.x) - d.x;
@@ -202,10 +176,9 @@ inline bool inside_circumcircle(
     const Exact a2 = ax * ax + ay * ay;
     const Exact b2 = bx * bx + by * by;
     const Exact c2 = cx * cx + cy * cy;
-    const Exact determinant =
-        ax * (by * c2 - b2 * cy) -
-        ay * (bx * c2 - b2 * cx) +
-        a2 * (bx * cy - by * cx);
+    const Exact determinant = ax * (by * c2 - b2 * cy) -
+                              ay * (bx * c2 - b2 * cx) +
+                              a2 * (bx * cy - by * cx);
     const Exact winding = orient(a, b, c);
     return winding > 0 ? determinant > 0 : determinant < 0;
 }
@@ -230,18 +203,16 @@ inline std::vector<std::uint32_t> convex_hull_indices(
     for (std::size_t i = 0; i < points.size(); ++i) {
         sorted[i] = static_cast<std::uint32_t>(i);
     }
-    std::sort(
-        sorted.begin(),
-        sorted.end(),
-        [&](std::uint32_t lhs, std::uint32_t rhs) {
-            if (points[lhs].x != points[rhs].x) {
-                return points[lhs].x < points[rhs].x;
-            }
-            if (points[lhs].y != points[rhs].y) {
-                return points[lhs].y < points[rhs].y;
-            }
-            return lhs < rhs;
-        });
+    std::sort(sorted.begin(), sorted.end(),
+              [&](std::uint32_t lhs, std::uint32_t rhs) {
+                  if (points[lhs].x != points[rhs].x) {
+                      return points[lhs].x < points[rhs].x;
+                  }
+                  if (points[lhs].y != points[rhs].y) {
+                      return points[lhs].y < points[rhs].y;
+                  }
+                  return lhs < rhs;
+              });
     if (sorted.size() <= 1) {
         return sorted;
     }
@@ -249,10 +220,8 @@ inline std::vector<std::uint32_t> convex_hull_indices(
     const auto append = [&](std::vector<std::uint32_t>& half,
                             std::uint32_t index) {
         while (half.size() >= 2 &&
-               orient(
-                   points[half[half.size() - 2]],
-                   points[half.back()],
-                   points[index]) < 0) {
+               orient(points[half[half.size() - 2]], points[half.back()],
+                      points[index]) < 0) {
             half.pop_back();
         }
         half.push_back(index);
@@ -275,10 +244,9 @@ inline std::vector<std::uint32_t> convex_hull_indices(
     return lower;
 }
 
-inline bool validate_mesh(
-    const std::vector<Point>& points,
-    const std::vector<Triangle>& triangles,
-    std::string& error) {
+inline bool validate_mesh(const std::vector<Point>& points,
+                          const std::vector<Triangle>& triangles,
+                          std::string& error) {
     std::vector<bool> used(points.size(), false);
     std::vector<Triangle> canonical;
     canonical.reserve(triangles.size());
@@ -286,56 +254,47 @@ inline bool validate_mesh(
     edges.reserve(triangles.size() * 2);
     Exact mesh_twice_area = 0;
 
-    const auto add_edge =
-        [&](std::uint32_t a,
-            std::uint32_t b,
-            std::uint32_t opposite) -> bool {
-            const std::uint64_t key = edge_key(a, b);
-            auto [iterator, inserted] =
-                edges.emplace(key, EdgeRecord{a, b, opposite, 1});
-            if (inserted) {
-                return true;
-            }
-            EdgeRecord& edge = iterator->second;
-            if (edge.count != 1) {
-                error = "mesh contains a non-manifold edge";
-                return false;
-            }
-            if (edge.a != b || edge.b != a) {
-                error =
-                    "adjacent triangles traverse a shared edge in the same "
-                    "direction";
-                return false;
-            }
-            edge.count = 2;
-            if (inside_circumcircle(
-                    points[edge.a],
-                    points[edge.b],
-                    points[edge.opposite],
-                    points[opposite])) {
-                error = "mesh contains a locally illegal edge";
-                return false;
-            }
+    const auto add_edge = [&](std::uint32_t a, std::uint32_t b,
+                              std::uint32_t opposite) -> bool {
+        const std::uint64_t key = edge_key(a, b);
+        auto [iterator, inserted] =
+            edges.emplace(key, EdgeRecord{a, b, opposite, 1});
+        if (inserted) {
             return true;
-        };
+        }
+        EdgeRecord& edge = iterator->second;
+        if (edge.count != 1) {
+            error = "mesh contains a non-manifold edge";
+            return false;
+        }
+        if (edge.a != b || edge.b != a) {
+            error =
+                "adjacent triangles traverse a shared edge in the same "
+                "direction";
+            return false;
+        }
+        edge.count = 2;
+        if (inside_circumcircle(points[edge.a], points[edge.b],
+                                points[edge.opposite], points[opposite])) {
+            error = "mesh contains a locally illegal edge";
+            return false;
+        }
+        return true;
+    };
 
     for (const Triangle& triangle : triangles) {
-        if (triangle.i0 >= points.size() ||
-            triangle.i1 >= points.size() ||
+        if (triangle.i0 >= points.size() || triangle.i1 >= points.size() ||
             triangle.i2 >= points.size()) {
             error = "triangle index is out of range";
             return false;
         }
-        if (triangle.i0 == triangle.i1 ||
-            triangle.i1 == triangle.i2 ||
+        if (triangle.i0 == triangle.i1 || triangle.i1 == triangle.i2 ||
             triangle.i2 == triangle.i0) {
             error = "triangle repeats a vertex";
             return false;
         }
         const Exact twice_area = orient(
-            points[triangle.i0],
-            points[triangle.i1],
-            points[triangle.i2]);
+            points[triangle.i0], points[triangle.i1], points[triangle.i2]);
         if (twice_area <= 0) {
             error = "triangle is degenerate or clockwise";
             return false;
@@ -352,23 +311,20 @@ inline bool validate_mesh(
         }
     }
 
-    std::sort(
-        canonical.begin(),
-        canonical.end(),
-        [](const Triangle& lhs, const Triangle& rhs) {
-            if (lhs.i0 != rhs.i0) {
-                return lhs.i0 < rhs.i0;
-            }
-            if (lhs.i1 != rhs.i1) {
-                return lhs.i1 < rhs.i1;
-            }
-            return lhs.i2 < rhs.i2;
-        });
+    std::sort(canonical.begin(), canonical.end(),
+              [](const Triangle& lhs, const Triangle& rhs) {
+                  if (lhs.i0 != rhs.i0) {
+                      return lhs.i0 < rhs.i0;
+                  }
+                  if (lhs.i1 != rhs.i1) {
+                      return lhs.i1 < rhs.i1;
+                  }
+                  return lhs.i2 < rhs.i2;
+              });
     for (std::size_t i = 1; i < canonical.size(); ++i) {
         const Triangle& previous = canonical[i - 1];
         const Triangle& current = canonical[i];
-        if (previous.i0 == current.i0 &&
-            previous.i1 == current.i1 &&
+        if (previous.i0 == current.i0 && previous.i1 == current.i1 &&
             previous.i2 == current.i2) {
             error = "mesh contains a duplicate triangle";
             return false;
@@ -400,22 +356,19 @@ inline bool validate_mesh(
         }
     }
     if (actual_boundary.size() != expected_boundary.size() ||
-        std::any_of(
-            expected_boundary.begin(),
-            expected_boundary.end(),
-            [&](std::uint64_t key) {
-                return actual_boundary.find(key) == actual_boundary.end();
-            })) {
+        std::any_of(expected_boundary.begin(), expected_boundary.end(),
+                    [&](std::uint64_t key) {
+                        return actual_boundary.find(key) ==
+                               actual_boundary.end();
+                    })) {
         error = "mesh boundary does not match the input convex hull";
         return false;
     }
 
     Exact hull_twice_area = 0;
     for (std::size_t i = 1; i + 1 < hull.size(); ++i) {
-        hull_twice_area += orient(
-            points[hull.front()],
-            points[hull[i]],
-            points[hull[i + 1]]);
+        hull_twice_area +=
+            orient(points[hull.front()], points[hull[i]], points[hull[i + 1]]);
     }
     if (mesh_twice_area != hull_twice_area) {
         error = "mesh area does not match the input convex hull";

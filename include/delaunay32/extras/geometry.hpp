@@ -23,16 +23,14 @@ struct Geometry {
 // Returns false for points on an outer or hole boundary. Ring indices must be
 // valid for `points`; rings with fewer than three indices throw
 // std::invalid_argument.
-bool point_is_strictly_inside_domain(
-    const Point& point,
-    const PolygonDomain& domain,
-    const std::vector<Point>& points);
+bool point_is_strictly_inside_domain(const Point& point,
+                                     const PolygonDomain& domain,
+                                     const std::vector<Point>& points);
 
 // Floating-point equivalent of the exact integer query above. Coordinates
 // must be finite.
-bool point_is_strictly_inside_domain(
-    const FloatPoint& point,
-    const PolygonDomain& domain,
-    const std::vector<FloatPoint>& points);
+bool point_is_strictly_inside_domain(const FloatPoint& point,
+                                     const PolygonDomain& domain,
+                                     const std::vector<FloatPoint>& points);
 
 }  // namespace delaunay32::extras

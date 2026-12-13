@@ -102,9 +102,9 @@ private:
                 ++column;
             }
         }
-        throw std::invalid_argument(
-            input_path_ + ":" + std::to_string(line) + ":" +
-            std::to_string(column) + ": " + message);
+        throw std::invalid_argument(input_path_ + ":" + std::to_string(line) +
+                                    ":" + std::to_string(column) + ": " +
+                                    message);
     }
 
     void reject_duplicate(bool present, const std::string& field) const {
@@ -115,8 +115,8 @@ private:
 
     void skip_whitespace() {
         while (position_ < text_.size() &&
-               std::isspace(
-                   static_cast<unsigned char>(text_[position_])) != 0) {
+               std::isspace(static_cast<unsigned char>(text_[position_])) !=
+                   0) {
             ++position_;
         }
     }
@@ -227,21 +227,20 @@ private:
             ++position_;
         }
         if (position_ >= text_.size() ||
-            std::isdigit(
-                static_cast<unsigned char>(text_[position_])) == 0) {
+            std::isdigit(static_cast<unsigned char>(text_[position_])) == 0) {
             fail("expected an integer");
         }
         if (text_[position_] == '0') {
             ++position_;
             if (position_ < text_.size() &&
-                std::isdigit(
-                    static_cast<unsigned char>(text_[position_])) != 0) {
+                std::isdigit(static_cast<unsigned char>(text_[position_])) !=
+                    0) {
                 fail("leading zero in integer");
             }
         } else {
             while (position_ < text_.size() &&
-                   std::isdigit(
-                       static_cast<unsigned char>(text_[position_])) != 0) {
+                   std::isdigit(static_cast<unsigned char>(text_[position_])) !=
+                       0) {
                 ++position_;
             }
         }
@@ -276,9 +275,8 @@ private:
 
     std::uint32_t parse_index() {
         const std::int64_t value = parse_integer();
-        if (value < 0 ||
-            static_cast<std::uint64_t>(value) >
-                std::numeric_limits<std::uint32_t>::max()) {
+        if (value < 0 || static_cast<std::uint64_t>(value) >
+                             std::numeric_limits<std::uint32_t>::max()) {
             fail("index is outside the unsigned 32-bit range");
         }
         return static_cast<std::uint32_t>(value);
@@ -400,7 +398,6 @@ private:
             expect(',');
         }
     }
-
 };
 
 void validate_geometry(const Geometry& geometry) {
@@ -409,8 +406,8 @@ void validate_geometry(const Geometry& geometry) {
             "points must contain at least three entries");
     }
     if (geometry.points.size() >
-        static_cast<std::size_t>(
-            std::numeric_limits<std::uint32_t>::max() >> 1U)) {
+        static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max() >>
+                                 1U)) {
         throw std::invalid_argument("points contains too many entries");
     }
     for (const Constraint constraint : geometry.constraints) {
@@ -429,20 +426,16 @@ void validate_geometry(const Geometry& geometry) {
             "polygon and polygons cannot both be present");
     }
     if (geometry.polygon.has_value()) {
-        detail::validate_domain(
-            *geometry.polygon, geometry.points.size(), "polygon");
+        detail::validate_domain(*geometry.polygon, geometry.points.size(),
+                                "polygon");
     }
     for (std::size_t i = 0; i < geometry.polygons.size(); ++i) {
-        detail::validate_domain(
-            geometry.polygons[i],
-            geometry.points.size(),
-            "polygons domain " + std::to_string(i));
+        detail::validate_domain(geometry.polygons[i], geometry.points.size(),
+                                "polygons domain " + std::to_string(i));
     }
 }
 
-void write_ring(
-    std::ostream& output,
-    const std::vector<std::uint32_t>& ring) {
+void write_ring(std::ostream& output, const std::vector<std::uint32_t>& ring) {
     output << '[';
     for (std::size_t i = 0; i < ring.size(); ++i) {
         output << (i == 0 ? "" : ", ") << ring[i];
@@ -450,10 +443,8 @@ void write_ring(
     output << ']';
 }
 
-void write_domain(
-    std::ostream& output,
-    const PolygonDomain& domain,
-    const std::string& indent) {
+void write_domain(std::ostream& output, const PolygonDomain& domain,
+                  const std::string& indent) {
     output << "{\n" << indent << "  \"outer\": ";
     write_ring(output, domain.outer_ring);
     if (!domain.holes.empty()) {
@@ -472,8 +463,8 @@ void write_geometry(std::ostream& output, const Geometry& geometry) {
     output << "{\n  \"points\": [";
     for (std::size_t i = 0; i < geometry.points.size(); ++i) {
         const Point& point = geometry.points[i];
-        output << (i == 0 ? "\n" : ",\n")
-               << "    [" << point.x << ", " << point.y << ']';
+        output << (i == 0 ? "\n" : ",\n") << "    [" << point.x << ", "
+               << point.y << ']';
     }
     output << "\n  ]";
 
@@ -481,9 +472,8 @@ void write_geometry(std::ostream& output, const Geometry& geometry) {
         output << ",\n  \"constraints\": [";
         for (std::size_t i = 0; i < geometry.constraints.size(); ++i) {
             const Constraint constraint = geometry.constraints[i];
-            output << (i == 0 ? "\n" : ",\n")
-                   << "    [" << constraint.i0 << ", "
-                   << constraint.i1 << ']';
+            output << (i == 0 ? "\n" : ",\n") << "    [" << constraint.i0
+                   << ", " << constraint.i1 << ']';
         }
         output << "\n  ]";
     }
@@ -526,9 +516,8 @@ std::string geometry_to_json(const Geometry& geometry) {
     return output.str();
 }
 
-void write_geometry_json(
-    const std::string& output_path,
-    const Geometry& geometry) {
+void write_geometry_json(const std::string& output_path,
+                         const Geometry& geometry) {
     validate_geometry(geometry);
     std::ofstream output(output_path, std::ios::binary);
     if (!output) {
@@ -537,8 +526,7 @@ void write_geometry_json(
 
     write_geometry(output, geometry);
     if (!output) {
-        throw std::runtime_error(
-            "failed while writing JSON: " + output_path);
+        throw std::runtime_error("failed while writing JSON: " + output_path);
     }
 }
 

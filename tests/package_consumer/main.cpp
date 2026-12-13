@@ -21,16 +21,12 @@ int main() {
     }
 
     const std::vector<delaunay32::Point> integer_points = {
-        {0, 0},
-        {100, 0},
-        {100, 100},
-        {0, 100},
-        {50, 50},
+        {0, 0}, {100, 0}, {100, 100}, {0, 100}, {50, 50},
     };
     delaunay32::extras::Geometry json_geometry;
     json_geometry.points = integer_points;
-    if (delaunay32::extras::geometry_to_json(json_geometry).find(
-            "\"points\"") == std::string::npos) {
+    if (delaunay32::extras::geometry_to_json(json_geometry)
+            .find("\"points\"") == std::string::npos) {
         return 9;
     }
     delaunay32::Triangulator triangulator;
@@ -73,11 +69,7 @@ int main() {
     }
 
     const std::vector<delaunay32::FloatPoint> float_points = {
-        {0.0F, 0.0F},
-        {1.0F, 0.0F},
-        {1.0F, 1.0F},
-        {0.0F, 1.0F},
-        {0.5F, 0.5F},
+        {0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}, {0.5F, 0.5F},
     };
     delaunay32::QuantizationOptions grid_options;
     grid_options.mode = delaunay32::QuantizationMode::GridStep;

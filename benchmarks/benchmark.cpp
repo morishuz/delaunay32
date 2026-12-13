@@ -31,17 +31,15 @@ constexpr std::int32_t kBenchmarkDomain = 20000;
 constexpr std::size_t kParallelMinPoints = 50000;
 constexpr std::size_t kMaxParallelThreads = 256;
 
-void configure_triangulator(
-    Triangulator& triangulator,
-    std::size_t thread_count) {
+void configure_triangulator(Triangulator& triangulator,
+                            std::size_t thread_count) {
     TriangulationOptions options;
     options.thread_count = thread_count;
     triangulator.set_options(options);
 }
 
-std::vector<Triangle> triangulate_points(
-    Triangulator& triangulator,
-    const std::vector<Point>& points) {
+std::vector<Triangle> triangulate_points(Triangulator& triangulator,
+                                         const std::vector<Point>& points) {
     triangulator.set_points(points);
     return triangulator.triangulate().triangles;
 }
@@ -99,20 +97,18 @@ std::vector<std::size_t> parse_sizes(const std::string& value) {
     while (first < value.size()) {
         const std::size_t comma = value.find(',', first);
         const std::string token =
-            value.substr(first, comma == std::string::npos
-                                    ? std::string::npos
-                                    : comma - first);
+            value.substr(first, comma == std::string::npos ? std::string::npos
+                                                           : comma - first);
         if (token.empty()) {
             throw std::invalid_argument("empty point count in --sizes");
         }
         std::size_t consumed = 0;
         const unsigned long long parsed = std::stoull(token, &consumed);
         if (consumed != token.size()) {
-            throw std::invalid_argument(
-                "invalid point count in --sizes: " + token);
+            throw std::invalid_argument("invalid point count in --sizes: " +
+                                        token);
         }
-        if (parsed < 3 ||
-            parsed > std::numeric_limits<std::uint32_t>::max()) {
+        if (parsed < 3 || parsed > std::numeric_limits<std::uint32_t>::max()) {
             throw std::invalid_argument(
                 "benchmark point counts must be between 3 and uint32 max");
         }
@@ -196,10 +192,8 @@ double median(std::vector<double> samples) {
 }
 
 template <typename Operation>
-double measure_once(
-    Operation&& operation,
-    std::vector<Triangle>& output,
-    std::uint64_t& checksum) {
+double measure_once(Operation&& operation, std::vector<Triangle>& output,
+                    std::uint64_t& checksum) {
     const auto start = std::chrono::steady_clock::now();
     output = operation();
     const auto end = std::chrono::steady_clock::now();
@@ -210,9 +204,8 @@ double measure_once(
     return std::chrono::duration<double, std::milli>(end - start).count();
 }
 
-std::pair<std::size_t, std::size_t> repetitions(
-    std::size_t point_count,
-    bool quick) {
+std::pair<std::size_t, std::size_t> repetitions(std::size_t point_count,
+                                                bool quick) {
     if (quick) {
         return {1, 3};
     }
@@ -225,38 +218,27 @@ std::pair<std::size_t, std::size_t> repetitions(
     return {1, 5};
 }
 
-void require_valid(
-    const char* implementation,
-    const std::vector<Point>& points,
-    const std::vector<Triangle>& candidate) {
+void require_valid(const char* implementation, const std::vector<Point>& points,
+                   const std::vector<Triangle>& candidate) {
     std::string error;
     if (!benchmark_support::validate_mesh(points, candidate, error)) {
-        throw std::runtime_error(
-            std::string(implementation) + " validation failed: " + error);
+        throw std::runtime_error(std::string(implementation) +
+                                 " validation failed: " + error);
     }
 }
 
-Row benchmark_case(
-    Dataset dataset,
-    std::size_t point_count,
-    std::uint64_t seed,
-    bool quick,
-    bool reuse,
-    Triangulator& serial,
-    Triangulator& parallel,
-    std::uint64_t& checksum) {
-    std::vector<Point> points =
-        benchmark_support::generate_points(
-            dataset, point_count, seed, kBenchmarkDomain);
+Row benchmark_case(Dataset dataset, std::size_t point_count, std::uint64_t seed,
+                   bool quick, bool reuse, Triangulator& serial,
+                   Triangulator& parallel, std::uint64_t& checksum) {
+    std::vector<Point> points = benchmark_support::generate_points(
+        dataset, point_count, seed, kBenchmarkDomain);
 
-    std::vector<Triangle> serial_output =
-        triangulate_points(serial, points);
+    std::vector<Triangle> serial_output = triangulate_points(serial, points);
     std::vector<Triangle> parallel_output =
         triangulate_points(parallel, points);
     require_valid("serial Delaunay32", points, serial_output);
     require_valid("automatic Delaunay32", points, parallel_output);
-    if (!benchmark_support::meshes_equal(
-            serial_output, parallel_output)) {
+    if (!benchmark_support::meshes_equal(serial_output, parallel_output)) {
         throw std::runtime_error(
             "serial and automatic Delaunay32 meshes differ");
     }
@@ -343,14 +325,13 @@ void print_preamble(const Options& options) {
             << kBenchmarkDomain << ") squared.\n\n";
         return;
     }
-    std::cout
-        << "Delaunay32 benchmark\n"
-        << "median end-to-end time; generation and validation excluded\n"
-        << "input ingestion and triangle materialization included\n"
-        << "Delaunay32 lifecycle: " << lifecycle << '\n'
-        << "coordinate domain: [0," << kBenchmarkDomain << ")^2\n"
-        << "hardware threads: " << hardware_threads
-        << " (auto falls back to serial for small inputs)\n\n";
+    std::cout << "Delaunay32 benchmark\n"
+              << "median end-to-end time; generation and validation excluded\n"
+              << "input ingestion and triangle materialization included\n"
+              << "Delaunay32 lifecycle: " << lifecycle << '\n'
+              << "coordinate domain: [0," << kBenchmarkDomain << ")^2\n"
+              << "hardware threads: " << hardware_threads
+              << " (auto falls back to serial for small inputs)\n\n";
 #ifndef NDEBUG
     std::cout << "WARNING: assertions are enabled; use a Release build.\n\n";
 #endif
@@ -358,61 +339,50 @@ void print_preamble(const Options& options) {
 
 void print_rows(const std::vector<Row>& rows, OutputFormat format) {
     if (format == OutputFormat::Csv) {
-        std::cout
-            << "distribution,points,lifecycle,delaunay32_1t_ms,"
-               "delaunay32_auto_ms,auto_threads,auto_speedup,triangles,"
-               "samples\n";
+        std::cout << "distribution,points,lifecycle,delaunay32_1t_ms,"
+                     "delaunay32_auto_ms,auto_threads,auto_speedup,triangles,"
+                     "samples\n";
         for (const Row& row : rows) {
             std::cout << benchmark_support::dataset_name(row.dataset) << ','
-                      << row.points << ','
-                      << (row.reuse ? "reuse" : "fresh") << ','
-                      << std::fixed
-                      << std::setprecision(4) << row.serial_ms << ','
-                      << row.parallel_ms << ',' << row.auto_threads << ','
-                      << automatic_speedup(row) << ','
-                      << row.triangles << ',' << row.samples << '\n';
+                      << row.points << ',' << (row.reuse ? "reuse" : "fresh")
+                      << ',' << std::fixed << std::setprecision(4)
+                      << row.serial_ms << ',' << row.parallel_ms << ','
+                      << row.auto_threads << ',' << automatic_speedup(row)
+                      << ',' << row.triangles << ',' << row.samples << '\n';
         }
         return;
     }
 
     if (format == OutputFormat::Markdown) {
-        std::cout
-            << "| distribution | points | Delaunay32 1T ms | "
-               "Delaunay32 auto ms | "
-               "threads | auto speedup | triangles |\n"
-            << "|:--|--:|--:|--:|--:|--:|--:|\n";
+        std::cout << "| distribution | points | Delaunay32 1T ms | "
+                     "Delaunay32 auto ms | "
+                     "threads | auto speedup | triangles |\n"
+                  << "|:--|--:|--:|--:|--:|--:|--:|\n";
         for (const Row& row : rows) {
-            std::cout << "| "
-                      << benchmark_support::dataset_name(row.dataset)
+            std::cout << "| " << benchmark_support::dataset_name(row.dataset)
                       << " | " << row.points << " | " << std::fixed
                       << std::setprecision(3) << row.serial_ms << " | "
-                      << row.parallel_ms << " | " << row.auto_threads
-                      << " | " << automatic_speedup(row)
-                      << "x | " << row.triangles << " |\n";
+                      << row.parallel_ms << " | " << row.auto_threads << " | "
+                      << automatic_speedup(row) << "x | " << row.triangles
+                      << " |\n";
         }
         return;
     }
 
-    std::cout
-        << std::left << std::setw(12) << "distribution"
-        << std::right << std::setw(11) << "points"
-        << std::setw(13) << "D32 1T"
-        << std::setw(13) << "D32 auto"
-        << std::setw(9) << "threads"
-        << std::setw(13) << "speedup"
-        << std::setw(13) << "triangles" << '\n'
-        << std::string(84, '-') << '\n';
+    std::cout << std::left << std::setw(12) << "distribution" << std::right
+              << std::setw(11) << "points" << std::setw(13) << "D32 1T"
+              << std::setw(13) << "D32 auto" << std::setw(9) << "threads"
+              << std::setw(13) << "speedup" << std::setw(13) << "triangles"
+              << '\n'
+              << std::string(84, '-') << '\n';
     for (const Row& row : rows) {
-        std::cout
-            << std::left << std::setw(12)
-            << benchmark_support::dataset_name(row.dataset)
-            << std::right << std::setw(11) << row.points
-            << std::setw(13) << std::fixed << std::setprecision(3)
-            << row.serial_ms
-            << std::setw(13) << row.parallel_ms
-            << std::setw(9) << row.auto_threads
-            << std::setw(12) << automatic_speedup(row) << 'x'
-            << std::setw(13) << row.triangles << '\n';
+        std::cout << std::left << std::setw(12)
+                  << benchmark_support::dataset_name(row.dataset) << std::right
+                  << std::setw(11) << row.points << std::setw(13) << std::fixed
+                  << std::setprecision(3) << row.serial_ms << std::setw(13)
+                  << row.parallel_ms << std::setw(9) << row.auto_threads
+                  << std::setw(12) << automatic_speedup(row) << 'x'
+                  << std::setw(13) << row.triangles << '\n';
     }
     std::cout << std::string(84, '-') << '\n';
 }
@@ -438,25 +408,16 @@ int main(int argc, char** argv) {
             delaunay32::benchmark_support::Dataset::Clustered,
             delaunay32::benchmark_support::Dataset::Diagonal,
         };
-        for (std::size_t dataset_index = 0;
-             dataset_index < datasets.size();
+        for (std::size_t dataset_index = 0; dataset_index < datasets.size();
              ++dataset_index) {
-            for (std::size_t size_index = 0;
-                 size_index < options.sizes.size();
+            for (std::size_t size_index = 0; size_index < options.sizes.size();
                  ++size_index) {
-                const std::uint64_t seed =
-                    0x5eed1234ULL +
-                    dataset_index * 0x10000ULL +
-                    size_index * 97ULL;
+                const std::uint64_t seed = 0x5eed1234ULL +
+                                           dataset_index * 0x10000ULL +
+                                           size_index * 97ULL;
                 rows.push_back(delaunay32::benchmark_case(
-                    datasets[dataset_index],
-                    options.sizes[size_index],
-                    seed,
-                    options.quick,
-                    options.reuse,
-                    serial,
-                    parallel,
-                    checksum));
+                    datasets[dataset_index], options.sizes[size_index], seed,
+                    options.quick, options.reuse, serial, parallel, checksum));
             }
         }
         delaunay32::print_rows(rows, options.format);

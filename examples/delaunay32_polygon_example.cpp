@@ -67,15 +67,14 @@ int main() {
     delaunay32::Triangulator triangulator;
     triangulator.set_points(points);
     triangulator.set_polygons({domain});
-    const delaunay32::TriangulationResult result =
-        triangulator.triangulate();
+    const delaunay32::TriangulationResult result = triangulator.triangulate();
 
     // This convenience exporter draws the triangles, both boundary rings,
     // and all input points. Points unused because they are inside the hole
     // are drawn hollow, making the clipping step visible.
     const char* output_path = "delaunay32_polygon.svg";
-    delaunay32::extras::write_polygon_mesh_svg(
-        output_path, points, domain, result.triangles);
+    delaunay32::extras::write_polygon_mesh_svg(output_path, points, domain,
+                                               result.triangles);
 
     std::cout << "wrote " << output_path << '\n';
     return 0;

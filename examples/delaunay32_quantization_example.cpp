@@ -12,12 +12,12 @@
 
 namespace {
 
-void print_result(
-    const std::string& name,
-    const std::vector<delaunay32::FloatPoint>& source,
-    const delaunay32::QuantizationResult& result) {
+void print_result(const std::string& name,
+                  const std::vector<delaunay32::FloatPoint>& source,
+                  const delaunay32::QuantizationResult& result) {
     const delaunay32::QuantizationReport& report = result.report;
-    std::cout << "\n" << name << '\n'
+    std::cout << "\n"
+              << name << '\n'
               << "  origin: (" << std::fixed << std::setprecision(6)
               << report.origin_x << ", " << report.origin_y << ")\n"
               << "  scale: " << std::scientific << report.scale << '\n'
@@ -27,17 +27,15 @@ void print_result(
               << "  collapsed points: " << report.collapsed_points << '\n';
 
     for (std::size_t i = 0; i < source.size(); ++i) {
-        std::cout << "  [" << i << "] (" << std::fixed
-                  << std::setprecision(6) << source[i].x << ", "
-                  << source[i].y << ") -> (" << result.points[i].x
-                  << ", " << result.points[i].y << ")\n";
+        std::cout << "  [" << i << "] (" << std::fixed << std::setprecision(6)
+                  << source[i].x << ", " << source[i].y << ") -> ("
+                  << result.points[i].x << ", " << result.points[i].y << ")\n";
     }
 }
 
-void show_rejection(
-    const std::string& name,
-    const std::vector<delaunay32::FloatPoint>& points,
-    const delaunay32::QuantizationOptions& options) {
+void show_rejection(const std::string& name,
+                    const std::vector<delaunay32::FloatPoint>& points,
+                    const delaunay32::QuantizationOptions& options) {
     try {
         static_cast<void>(delaunay32::quantize(points, options));
         std::cout << "\n" << name << ": unexpectedly accepted\n";
@@ -65,18 +63,12 @@ int main() {
     constexpr double base_x = 1'000'000'000'000.0;
     constexpr double base_y = -2'000'000'000'000.0;
     const std::vector<delaunay32::FloatPoint> source_points = {
-        {base_x + 0.000, base_y + 0.000},
-        {base_x + 0.012, base_y + 0.001},
-        {base_x + 0.015, base_y + 0.010},
-        {base_x + 0.010, base_y + 0.017},
-        {base_x + 0.001, base_y + 0.015},
-        {base_x - 0.004, base_y + 0.008},
-        {base_x + 0.001, base_y + 0.001},
-        {base_x + 0.009, base_y + 0.004},
-        {base_x + 0.012, base_y + 0.009},
-        {base_x + 0.008, base_y + 0.013},
-        {base_x + 0.003, base_y + 0.011},
-        {base_x + 0.007, base_y + 0.008},
+        {base_x + 0.000, base_y + 0.000}, {base_x + 0.012, base_y + 0.001},
+        {base_x + 0.015, base_y + 0.010}, {base_x + 0.010, base_y + 0.017},
+        {base_x + 0.001, base_y + 0.015}, {base_x - 0.004, base_y + 0.008},
+        {base_x + 0.001, base_y + 0.001}, {base_x + 0.009, base_y + 0.004},
+        {base_x + 0.012, base_y + 0.009}, {base_x + 0.008, base_y + 0.013},
+        {base_x + 0.003, base_y + 0.011}, {base_x + 0.007, base_y + 0.008},
     };
 
     // Automatic mode chooses an origin near the data and the finest safe
@@ -111,8 +103,7 @@ int main() {
     delaunay32::QuantizationOptions reject_collisions = grid_options;
     reject_collisions.collision_policy =
         delaunay32::QuantizationCollisionPolicy::Reject;
-    show_rejection(
-        "Collision policy", source_points, reject_collisions);
+    show_rejection("Collision policy", source_points, reject_collisions);
 
     // Quantization rounds coordinates to grid lines. An error limit rejects a
     // mapping when that movement is too large in the original coordinate units.
@@ -124,13 +115,10 @@ int main() {
     // still address source_points. We can therefore render the original values.
     delaunay32::Triangulator triangulator;
     triangulator.set_points(automatic.points);
-    const delaunay32::TriangulationResult mesh =
-        triangulator.triangulate();
-    delaunay32::extras::write_mesh_svg(
-        "delaunay32_quantization.svg",
-        source_points,
-        mesh.triangles,
-        automatic.report);
+    const delaunay32::TriangulationResult mesh = triangulator.triangulate();
+    delaunay32::extras::write_mesh_svg("delaunay32_quantization.svg",
+                                       source_points, mesh.triangles,
+                                       automatic.report);
     std::cout << "\nwrote delaunay32_quantization.svg\n";
     return 0;
 }

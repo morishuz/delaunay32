@@ -26,13 +26,12 @@ std::vector<Rings> validate_polygons(
     std::vector<PolygonError>& errors);
 
 // The outer ring for ring 0, otherwise hole ring - 1.
-const std::vector<std::uint32_t>& listed_ring(
-    const PolygonDomain& polygon, std::uint32_t ring);
+const std::vector<std::uint32_t>& listed_ring(const PolygonDomain& polygon,
+                                              std::uint32_t ring);
 
 // Reports polygons that alone span more than the exact predicate range.
 // Sites must still be in input order.
 std::vector<PolygonError> find_out_of_range_polygons(
-    const std::vector<Site>& sites,
-    const std::vector<PolygonDomain>& polygons);
+    const std::vector<Site>& sites, const std::vector<PolygonDomain>& polygons);
 
 }  // namespace delaunay32::detail

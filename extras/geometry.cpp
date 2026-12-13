@@ -21,20 +21,20 @@ struct SignedMagnitude {
 
 SignedMagnitude multiply(std::int64_t a, std::int64_t b) {
     const bool negative = (a < 0) != (b < 0);
-    const std::uint64_t magnitude_a = static_cast<std::uint64_t>(
-        a < 0 ? -a : a);
-    const std::uint64_t magnitude_b = static_cast<std::uint64_t>(
-        b < 0 ? -b : b);
+    const std::uint64_t magnitude_a =
+        static_cast<std::uint64_t>(a < 0 ? -a : a);
+    const std::uint64_t magnitude_b =
+        static_cast<std::uint64_t>(b < 0 ? -b : b);
     return {negative, magnitude_a * magnitude_b};
 }
 
 int orient(const Point& a, const Point& b, const Point& point) {
-    const SignedMagnitude lhs = multiply(
-        static_cast<std::int64_t>(b.x) - a.x,
-        static_cast<std::int64_t>(point.y) - a.y);
-    const SignedMagnitude rhs = multiply(
-        static_cast<std::int64_t>(b.y) - a.y,
-        static_cast<std::int64_t>(point.x) - a.x);
+    const SignedMagnitude lhs =
+        multiply(static_cast<std::int64_t>(b.x) - a.x,
+                 static_cast<std::int64_t>(point.y) - a.y);
+    const SignedMagnitude rhs =
+        multiply(static_cast<std::int64_t>(b.y) - a.y,
+                 static_cast<std::int64_t>(point.x) - a.x);
     if (lhs.negative != rhs.negative) {
         return lhs.negative ? -1 : 1;
     }
@@ -45,24 +45,20 @@ int orient(const Point& a, const Point& b, const Point& point) {
     return lhs.negative ? -magnitude_order : magnitude_order;
 }
 
-double orient(
-    const FloatPoint& a,
-    const FloatPoint& b,
-    const FloatPoint& point) {
+double orient(const FloatPoint& a, const FloatPoint& b,
+              const FloatPoint& point) {
     return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
 }
 
 // Share traversal, but retain exact integer and binary64 predicate overloads.
 template <typename PointType>
-bool point_on_segment(
-    const PointType& point, const PointType& a, const PointType& b) {
+bool point_on_segment(const PointType& point, const PointType& a,
+                      const PointType& b) {
     if (orient(a, b, point) != 0) {
         return false;
     }
-    return point.x >= std::min(a.x, b.x) &&
-           point.x <= std::max(a.x, b.x) &&
-           point.y >= std::min(a.y, b.y) &&
-           point.y <= std::max(a.y, b.y);
+    return point.x >= std::min(a.x, b.x) && point.x <= std::max(a.x, b.x) &&
+           point.y >= std::min(a.y, b.y) && point.y <= std::max(a.y, b.y);
 }
 
 enum class RingLocation {
@@ -71,27 +67,24 @@ enum class RingLocation {
     boundary,
 };
 
-void validate_ring(
-    const std::vector<std::uint32_t>& ring,
-    std::size_t point_count,
-    const std::string& label) {
+void validate_ring(const std::vector<std::uint32_t>& ring,
+                   std::size_t point_count, const std::string& label) {
     if (ring.size() < 3) {
-        throw std::invalid_argument(
-            label + " must contain at least three indices");
+        throw std::invalid_argument(label +
+                                    " must contain at least three indices");
     }
     for (const std::uint32_t index : ring) {
         if (index >= point_count) {
-            throw std::invalid_argument(
-                label + " index is outside the points array");
+            throw std::invalid_argument(label +
+                                        " index is outside the points array");
         }
     }
 }
 
 template <typename PointType>
-RingLocation locate_in_ring(
-    const PointType& point,
-    const std::vector<std::uint32_t>& ring,
-    const std::vector<PointType>& points) {
+RingLocation locate_in_ring(const PointType& point,
+                            const std::vector<std::uint32_t>& ring,
+                            const std::vector<PointType>& points) {
     bool inside = false;
     for (std::size_t i = 0; i < ring.size(); ++i) {
         const PointType& a = points[ring[i]];
@@ -102,8 +95,7 @@ RingLocation locate_in_ring(
         if ((a.y > point.y) != (b.y > point.y)) {
             const auto side = orient(a, b, point);
             const bool crosses_to_right =
-                (b.y > a.y && side > 0) ||
-                (b.y < a.y && side < 0);
+                (b.y > a.y && side > 0) || (b.y < a.y && side < 0);
             if (crosses_to_right) {
                 inside = !inside;
             }
@@ -113,10 +105,8 @@ RingLocation locate_in_ring(
 }
 
 template <typename PointType>
-bool inside_domain(
-    const PointType& point,
-    const PolygonDomain& domain,
-    const std::vector<PointType>& points) {
+bool inside_domain(const PointType& point, const PolygonDomain& domain,
+                   const std::vector<PointType>& points) {
     if (locate_in_ring(point, domain.outer_ring, points) !=
         RingLocation::inside) {
         return false;
@@ -142,57 +132,48 @@ void validate_finite(const std::vector<FloatPoint>& points) {
 
 namespace detail {
 
-void validate_domain(
-    const PolygonDomain& domain,
-    std::size_t point_count,
-    const std::string& label) {
-    validate_ring(
-        domain.outer_ring, point_count, label + " outer ring");
+void validate_domain(const PolygonDomain& domain, std::size_t point_count,
+                     const std::string& label) {
+    validate_ring(domain.outer_ring, point_count, label + " outer ring");
     for (std::size_t i = 0; i < domain.holes.size(); ++i) {
-        validate_ring(
-            domain.holes[i],
-            point_count,
-            label + " hole " + std::to_string(i));
+        validate_ring(domain.holes[i], point_count,
+                      label + " hole " + std::to_string(i));
     }
 }
 
 bool point_is_strictly_inside_domain_unchecked(
-    const Point& point,
-    const PolygonDomain& domain,
+    const Point& point, const PolygonDomain& domain,
     const std::vector<Point>& points) {
     return inside_domain(point, domain, points);
 }
 
 bool point_is_strictly_inside_domain_unchecked(
-    const FloatPoint& point,
-    const PolygonDomain& domain,
+    const FloatPoint& point, const PolygonDomain& domain,
     const std::vector<FloatPoint>& points) {
     return inside_domain(point, domain, points);
 }
 
 }  // namespace detail
 
-bool point_is_strictly_inside_domain(
-    const Point& point,
-    const PolygonDomain& domain,
-    const std::vector<Point>& points) {
+bool point_is_strictly_inside_domain(const Point& point,
+                                     const PolygonDomain& domain,
+                                     const std::vector<Point>& points) {
     detail::validate_domain(domain, points.size(), "polygon");
-    return detail::point_is_strictly_inside_domain_unchecked(
-        point, domain, points);
+    return detail::point_is_strictly_inside_domain_unchecked(point, domain,
+                                                             points);
 }
 
-bool point_is_strictly_inside_domain(
-    const FloatPoint& point,
-    const PolygonDomain& domain,
-    const std::vector<FloatPoint>& points) {
+bool point_is_strictly_inside_domain(const FloatPoint& point,
+                                     const PolygonDomain& domain,
+                                     const std::vector<FloatPoint>& points) {
     if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
         throw std::invalid_argument(
             "floating-point query coordinate must be finite");
     }
     validate_finite(points);
     detail::validate_domain(domain, points.size(), "polygon");
-    return detail::point_is_strictly_inside_domain_unchecked(
-        point, domain, points);
+    return detail::point_is_strictly_inside_domain_unchecked(point, domain,
+                                                             points);
 }
 
 }  // namespace delaunay32::extras

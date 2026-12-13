@@ -10,19 +10,15 @@
 
 namespace delaunay32::extras::detail {
 
-void validate_domain(
-    const PolygonDomain& domain,
-    std::size_t point_count,
-    const std::string& label);
+void validate_domain(const PolygonDomain& domain, std::size_t point_count,
+                     const std::string& label);
 
 bool point_is_strictly_inside_domain_unchecked(
-    const Point& point,
-    const PolygonDomain& domain,
+    const Point& point, const PolygonDomain& domain,
     const std::vector<Point>& points);
 
 bool point_is_strictly_inside_domain_unchecked(
-    const FloatPoint& point,
-    const PolygonDomain& domain,
+    const FloatPoint& point, const PolygonDomain& domain,
     const std::vector<FloatPoint>& points);
 
 }  // namespace delaunay32::extras::detail
