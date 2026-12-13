@@ -23,6 +23,38 @@
 namespace delaunay32 {
 using detail::ThreadBarrier;
 
+namespace {
+
+// Whether d is strictly inside the circle through counterclockwise a, b, c,
+// given each site's lift. Differences from d and the 2x2 minors use Inner;
+// the completed determinant uses Outer.
+template <typename Outer, typename Inner, typename Lift>
+DELAUNAY32_ALWAYS_INLINE bool in_circle_sign(
+    const detail::Site& a,
+    const detail::Site& b,
+    const detail::Site& c,
+    const detail::Site& d,
+    Lift a_lift,
+    Lift b_lift,
+    Lift c_lift,
+    Lift d_lift) {
+    const Inner ax = static_cast<Inner>(a.x) - d.x;
+    const Inner ay = static_cast<Inner>(a.y) - d.y;
+    const Inner bx = static_cast<Inner>(b.x) - d.x;
+    const Inner by = static_cast<Inner>(b.y) - d.y;
+    const Inner cx = static_cast<Inner>(c.x) - d.x;
+    const Inner cy = static_cast<Inner>(c.y) - d.y;
+    const Inner ap = static_cast<Inner>(a_lift) - static_cast<Inner>(d_lift);
+    const Inner bp = static_cast<Inner>(b_lift) - static_cast<Inner>(d_lift);
+    const Inner cp = static_cast<Inner>(c_lift) - static_cast<Inner>(d_lift);
+    return static_cast<Outer>(ax) * (by * cp - bp * cy) -
+               static_cast<Outer>(ay) * (bx * cp - bp * cx) +
+               static_cast<Outer>(ap) * (bx * cy - by * cx) >
+           0;
+}
+
+}  // namespace
+
 // Keep topology and predicates in one translation unit so the recursive
 // small-leaf merge can inline the exact predicate specialization.
 template <
@@ -775,74 +807,20 @@ bool Triangulator::Impl::in_circle(
     const Site& pd = points_[d];
     if constexpr (WidePredicates) {
 #if defined(__SIZEOF_INT128__)
-        if (int64_wide_intermediates_) {
-            // Inner products stay in int64; only the final three multiply
-            // into the completed determinant need __int128.
-            const std::int64_t ax =
-                static_cast<std::int64_t>(pa.x) - pd.x;
-            const std::int64_t ay =
-                static_cast<std::int64_t>(pa.y) - pd.y;
-            const std::int64_t bx =
-                static_cast<std::int64_t>(pb.x) - pd.x;
-            const std::int64_t by =
-                static_cast<std::int64_t>(pb.y) - pd.y;
-            const std::int64_t cx =
-                static_cast<std::int64_t>(pc.x) - pd.x;
-            const std::int64_t cy =
-                static_cast<std::int64_t>(pc.y) - pd.y;
-            const std::int64_t d_lift =
-                static_cast<std::int64_t>(wide_lifts_[d]);
-            const std::int64_t ap =
-                static_cast<std::int64_t>(wide_lifts_[a]) - d_lift;
-            const std::int64_t bp =
-                static_cast<std::int64_t>(wide_lifts_[b]) - d_lift;
-            const std::int64_t cp =
-                static_cast<std::int64_t>(wide_lifts_[c]) - d_lift;
-            const std::int64_t first = by * cp - bp * cy;
-            const std::int64_t second = bx * cp - bp * cx;
-            const std::int64_t third = bx * cy - by * cx;
-            return static_cast<__int128_t>(ax) * first -
-                       static_cast<__int128_t>(ay) * second +
-                       static_cast<__int128_t>(ap) * third >
-                   0;
-        }
-        const __int128_t ax = static_cast<__int128_t>(pa.x) - pd.x;
-        const __int128_t ay = static_cast<__int128_t>(pa.y) - pd.y;
-        const __int128_t bx = static_cast<__int128_t>(pb.x) - pd.x;
-        const __int128_t by = static_cast<__int128_t>(pb.y) - pd.y;
-        const __int128_t cx = static_cast<__int128_t>(pc.x) - pd.x;
-        const __int128_t cy = static_cast<__int128_t>(pc.y) - pd.y;
-        const __int128_t d_lift = wide_lifts_[d];
-        const __int128_t ap =
-            static_cast<__int128_t>(wide_lifts_[a]) - d_lift;
-        const __int128_t bp =
-            static_cast<__int128_t>(wide_lifts_[b]) - d_lift;
-        const __int128_t cp =
-            static_cast<__int128_t>(wide_lifts_[c]) - d_lift;
-        return ax * (by * cp - bp * cy) -
-                   ay * (bx * cp - bp * cx) +
-                   ap * (bx * cy - by * cx) >
-               0;
+        const std::vector<std::uint64_t>& lift = wide_lifts_;
+        // When the bounds allow, inner products stay in int64 and only the
+        // completed determinant needs __int128.
+        return int64_wide_intermediates_
+                   ? in_circle_sign<__int128_t, std::int64_t>(
+                         pa, pb, pc, pd, lift[a], lift[b], lift[c], lift[d])
+                   : in_circle_sign<__int128_t, __int128_t>(
+                         pa, pb, pc, pd, lift[a], lift[b], lift[c], lift[d]);
 #else
         return false;
 #endif
     } else {
-        const std::int64_t ax = static_cast<std::int64_t>(pa.x) - pd.x;
-        const std::int64_t ay = static_cast<std::int64_t>(pa.y) - pd.y;
-        const std::int64_t bx = static_cast<std::int64_t>(pb.x) - pd.x;
-        const std::int64_t by = static_cast<std::int64_t>(pb.y) - pd.y;
-        const std::int64_t cx = static_cast<std::int64_t>(pc.x) - pd.x;
-        const std::int64_t cy = static_cast<std::int64_t>(pc.y) - pd.y;
-        const std::int64_t ap =
-            static_cast<std::int64_t>(pa.lift) - pd.lift;
-        const std::int64_t bp =
-            static_cast<std::int64_t>(pb.lift) - pd.lift;
-        const std::int64_t cp =
-            static_cast<std::int64_t>(pc.lift) - pd.lift;
-        return ax * (by * cp - bp * cy) -
-                   ay * (bx * cp - bp * cx) +
-                   ap * (bx * cy - by * cx) >
-               0;
+        return in_circle_sign<std::int64_t, std::int64_t>(
+            pa, pb, pc, pd, pa.lift, pb.lift, pc.lift, pd.lift);
     }
 }
 
