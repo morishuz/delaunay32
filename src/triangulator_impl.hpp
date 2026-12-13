@@ -270,8 +270,11 @@ struct Triangulator::Impl {
         const std::size_t count = arena_.ranges.size();
         const std::size_t last = count * (worker + 1) / workers;
         for (std::size_t i = count * worker / workers; i < last; ++i) {
-            const EdgeRange range = arena_.ranges[i];
-            for (std::uint32_t dart = range.first; dart < range.last; ++dart) {
+            // Read the fields separately: MSVC 19.52 miscompiles some loops
+            // over a copied two-field range (see DELAUNAY32_ALWAYS_INLINE).
+            const std::uint32_t end = arena_.ranges[i].last;
+            for (std::uint32_t dart = arena_.ranges[i].first; dart < end;
+                 ++dart) {
                 visit(dart);
             }
         }
